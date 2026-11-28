@@ -51,6 +51,8 @@ static int rate_idx(UCHAR v)
 
 static ULONG rate_code(int i)
 {
+   if (g_cmdver[CV_TXN] >= 7)                      /* rate_n_flags version 2: modulation type in bits 8-10 (CCK 0, legacy OFDM 1), rate index in bits 0-2 */
+      return RATE_MCS_ANT_A_MSK | (i < 4 ? (ULONG)i : (0x100UL | (ULONG)(i - 4)));
    return (ULONG)g_rate_plcp[i] | RATE_MCS_ANT_A_MSK | (i < 4 ? RATE_MCS_CCK_MSK : 0UL);
 }
 
@@ -269,6 +271,17 @@ static int time_event(USHORT add, USHORT duration, USHORT max_delay)
    static time_event_cmd_t c;
    int rc;
 
+   if (g_cmdver[CV_PROT]) {                        /* firmware 77: SESSION_PROTECTION_CMD (MAC_CONF_GROUP 3, 5); it ends by itself after the duration */
+      static UCHAR sp[24];
+
+      if (!add)
+         return 0;
+      fmemset((UCHAR FAR *)sp, 0, sizeof(sp));
+      put32((UCHAR FAR *)sp, ID_AND_COLOR(0, 0));
+      put32((UCHAR FAR *)sp + 4, (ULONG)FW_CTXT_ACTION_ADD);
+      put32((UCHAR FAR *)sp + 12, 900UL);          /* conf_id ASSOC (0), duration_tu */
+      return iwl_cmd1(WIDE_ID(3, 5), (UCHAR FAR *)sp, 24);
+   }
    fmemset((UCHAR FAR *)&c, 0, sizeof(c));
    c.id_and_color = ID_AND_COLOR(0, 0);
    if (add) {
@@ -616,8 +629,8 @@ static ULONG mcs_mask(int max)
 
 static int send_tlc(void)
 {
-   static UCHAR c[24];                            /* TLC_MNG_CONFIG_CMD_API_S_VER_2 (Linux 5.4): 24 bytes, no max_tx_op */
-   USHORT i, nh = 0, mpdu;
+   static UCHAR c[28];                            /* TLC_MNG_CONFIG_CMD_API_S_VER_2 (firmware 50): 24 bytes; VER_4 (firmware 77): 28 bytes */
+   USHORT i, nh = 0, mpdu, v4 = (USHORT)(g_cmdver[CV_TLC] >= 4), o1 = (USHORT)(v4 ? 12 : 12), o2 = (USHORT)(v4 ? 18 : 16);
 
    fmemset((UCHAR FAR *)c, 0, sizeof(c));
    c[0] = STATION_ID;
@@ -630,23 +643,27 @@ static int send_tlc(void)
    put16((UCHAR FAR *)c + 10, nh);                 /* non_ht_rates                                              */
    if (g_jht && g_j80) {
       c[5] = 2;                                    /* mode: VHT                                                 */
-      put16((UCHAR FAR *)c + 12, (USHORT)mcs_mask(vht_max_mcs(1)));
+      put16((UCHAR FAR *)c + o1, (USHORT)mcs_mask(vht_max_mcs(1)));
       if (two_streams())
-         put16((UCHAR FAR *)c + 16, (USHORT)mcs_mask(vht_max_mcs(2)));
+         put16((UCHAR FAR *)c + o2, (USHORT)mcs_mask(vht_max_mcs(2)));
    } else if (g_jht) {
       c[5] = 1;                                    /* mode: HT                                                  */
-      put16((UCHAR FAR *)c + 12, (USHORT)g_jht_mcs[0]);
+      put16((UCHAR FAR *)c + o1, (USHORT)g_jht_mcs[0]);
       if (two_streams())
-         put16((UCHAR FAR *)c + 16, (USHORT)g_jht_mcs[1]);
+         put16((UCHAR FAR *)c + o2, (USHORT)g_jht_mcs[1]);
    }
    c[4] = (UCHAR)(g_j80 ? 2 : (g_j40 ? 1 : 0));    /* max_ch_width                                              */
    c[6] = (UCHAR)((g_jht && two_streams()) ? 3 : 1);   /* chains A (and B)                                       */
    mpdu = (USHORT)(g_jht ? (g_j80 ? 3895 : 3839) : 2304);
-   put16((UCHAR FAR *)c + 20, mpdu);               /* max_mpdu_len                                              */
-   if (g_jht && g_ap_ht_sgi20) c[22] |= 1;
-   if (g_jht && g_ap_ht_sgi40) c[22] |= 2;
-   if (g_jht && g_j80 && g_jvsgi80) c[22] |= 4;
-   return iwl_cmd_async(WIDE_ID(DATA_PATH_GROUP, 0x0F), (UCHAR FAR *)c, sizeof(c));
+   {
+      USHORT mo = (USHORT)(v4 ? 24 : 20), so = (USHORT)(v4 ? 7 : 22);
+
+      put16((UCHAR FAR *)c + mo, mpdu);            /* max_mpdu_len                                              */
+      if (g_jht && g_ap_ht_sgi20) c[so] |= 1;
+      if (g_jht && g_ap_ht_sgi40) c[so] |= 2;
+      if (g_jht && g_j80 && g_jvsgi80) c[so] |= 4;
+   }
+   return iwl_cmd_async(WIDE_ID(DATA_PATH_GROUP, 0x0F), (UCHAR FAR *)c, (USHORT)(v4 ? 28 : 24));
 }
 
 extern ULONG g_join_ms, g_crash_after;
@@ -781,6 +798,18 @@ static int sta_key(UCHAR FAR *key, USHORT pairwise, UCHAR idx, USHORT remove)
    ULONG st = ADD_STA_SUCCESS;
    int   rc;
 
+   if (g_cmdver[CV_SEC]) {                         /* firmware 77: SEC_KEY_CMD (DATA_PATH_GROUP 0x18), no key slots */
+      static UCHAR sk[80];
+
+      fmemset((UCHAR FAR *)sk, 0, sizeof(sk));
+      put32((UCHAR FAR *)sk, remove ? 3UL : 1UL);                 /* action REMOVE / ADD                         */
+      put32((UCHAR FAR *)sk + 4, 1UL << STATION_ID);              /* sta_mask                                    */
+      put32((UCHAR FAR *)sk + 8, (ULONG)(pairwise ? 0 : (idx & 3)));   /* key_id                                */
+      put32((UCHAR FAR *)sk + 12, pairwise ? 2UL : 0x42UL);       /* key_flags: CCMP, multicast                  */
+      if (!remove)
+         fmemcpy((UCHAR FAR *)sk + 16, key, 16);
+      return iwl_cmd1(WIDE_ID(DATA_PATH_GROUP, 0x18), (UCHAR FAR *)sk, 80);
+   }
    fmemset((UCHAR FAR *)&c, 0, sizeof(c));
    c.sta_id = STATION_ID;
    c.key_offset = (UCHAR)(pairwise ? 0 : (g_cfg->family == IWL_FAM_22000 ? 2 : 1 + (idx & 3)));   /* AX200: the group key at offset 2 (at offset 1 the firmware died about a second after the join) */

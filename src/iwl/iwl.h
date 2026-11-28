@@ -347,6 +347,19 @@ typedef struct {
    ULONG   major;
 } fwinfo_t;
 extern fwinfo_t g_fw;
+/* Command versions announced by the firmware (TLV CMD_VERSIONS) for the commands whose layout changed between firmware 50 and 77. */
+#define CV_PHY      0                           /* LONG_GROUP 0x08 PHY_CONTEXT_CMD                       */
+#define CV_SCANCFG  1                           /* LONG_GROUP 0x0C SCAN_CFG_CMD                          */
+#define CV_SCAN     2                           /* LONG_GROUP 0x0D SCAN_REQ_UMAC                         */
+#define CV_TX       3                           /* LONG_GROUP 0x1C TX_CMD (notification version in CV_TXN) */
+#define CV_SCD      4                           /* DATA_PATH_GROUP 0x17 SCD_QUEUE_CONFIG_CMD             */
+#define CV_TLC      5                           /* DATA_PATH_GROUP 0x0F TLC_MNG_CONFIG_CMD               */
+#define CV_RLC      6                           /* DATA_PATH_GROUP 0x08 RLC_CONFIG_CMD                   */
+#define CV_SEC      7                           /* DATA_PATH_GROUP 0x18 SEC_KEY_CMD                      */
+#define CV_PROT     8                           /* MAC_CONF_GROUP (3) 0x05 SESSION_PROTECTION_CMD        */
+#define CV_TXN      9                           /* notification version of TX_CMD (7 and up: rate_n_flags version 2) */
+#define CV_N        10
+extern UCHAR g_cmdver[CV_N];
 #define FW_API(b)   ((g_fw.api[(b) >> 3] >> ((b) & 7)) & 1)
 #define FW_CAPA(b)  ((g_fw.capa[(b) >> 3] >> ((b) & 7)) & 1)
 

@@ -37,7 +37,7 @@ int iwl_scan_config(void)
       return -1;
    c = DPTR(g_sbuf);
    if (g_cfg->family == IWL_FAM_22000 && FW_API(56)) {   /* API_REDUCED_SCAN_CONFIG: enable_cam, promisc, bcast_sta_id (0xFF), reserved, tx_chains, rx_chains */
-      c[2] = 0xFF;
+      c[2] = (UCHAR)(g_cmdver[CV_SCANCFG] >= 5 ? 0 : 0xFF);   /* SCAN_CFG version 5 and up: the broadcast station field is deprecated */
       put32(c + 4, (ULONG)iwl_valid_tx_ant());
       put32(c + 8, (ULONG)iwl_valid_rx_ant());
       return iwl_cmd1(WIDE_ID(LONG_GROUP, CMD_SCAN_CFG), c, 12);
@@ -200,6 +200,28 @@ int hw_scan(void)
    if (buf())
       return -2;
    r = DPTR(g_sbuf);
+   if (g_cmdver[CV_SCAN] >= 12) {                  /* firmware 77: SCAN_REQUEST_CMD_UMAC_API_S_VER_14/15 (iwx_umac_scan_v14): 1940 bytes, always 67 channel slots */
+      n = (g_nvm_nchan < 67) ? g_nvm_nchan : 67;
+      put32(r + 4, 6UL);                           /* ooc_priority EXT_6                                     */
+      put16(r + 8, 0x86);                          /* general flags: PASS_ALL, NTFY_ITER_COMPLETE, ADAPTIVE_DWELL */
+      r[12] = r[13] = 10;                          /* active dwell                                           */
+      r[14] = 2; r[15] = 8; r[16] = 10;            /* adaptive dwell: 2.4 GHz, 5 GHz, social channels        */
+      put16(r + 18, 300);                          /* adwell_max_budget                                      */
+      put32(r + 36, 6UL);                          /* scan_priority EXT_6                                    */
+      r[40] = r[41] = 110;                         /* passive dwell                                          */
+      r[44] = 0x20;                                /* channel flags: ENABLE_CHAN_ORDER                       */
+      r[45] = (UCHAR)n;
+      r[46] = 10; r[47] = 2;                       /* n_aps_override                                         */
+      for (i = 0; i < n; i++) {
+         r[48 + i * 8 + 4] = g_nvm_chan[i];
+         r[48 + i * 8 + 5] = (UCHAR)(g_nvm_chan[i] <= 14 ? 1 : 0);
+         r[48 + i * 8 + 6] = 1;
+      }
+      r[586] = 1;                                  /* periodic params: schedule[0].iter_count                */
+      fill_preq(r + 596, 3);
+      tlen = 1940;
+      goto send;
+   }
    if (FW_API(API_ADAPTIVE_DWELL_V2))      { base = SCAN_REQ_UMAC_SIZE_V8; chanoff = 48; }
    else if (FW_API(API_ADAPTIVE_DWELL))    { base = SCAN_REQ_UMAC_SIZE_V7; chanoff = 44; }
    else                                    { base = SCAN_REQ_UMAC_SIZE_V1; chanoff = 32; }
@@ -264,9 +286,11 @@ int hw_scan(void)
    if (var == 1 || var == 2 || var == 4)
       iwl_mac_probe_add();                         /* a MAC context before the scan, as Linux has */
    fmemcpy((UCHAR FAR *)g_scan_dump, r, 64);
+   tlen = (USHORT)(base + 8 * g_fw.n_scan_channels + tlen);
+send:
    g_scan_done = 0;
    sta_age();
-   if (iwl_cmd1(WIDE_ID(LONG_GROUP, CMD_SCAN_REQ_UMAC), r, (USHORT)(base + 8 * g_fw.n_scan_channels + tlen)))
+   if (iwl_cmd1(WIDE_ID(LONG_GROUP, CMD_SCAN_REQ_UMAC), r, tlen))
       return -4;
    g_scan_n++;
    t0 = dd_ms();

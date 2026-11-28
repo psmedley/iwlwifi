@@ -11,6 +11,7 @@
 #include "iwl.h"
 
 fwinfo_t g_fw;
+UCHAR g_cmdver[CV_N];
 
 #define HDR_LEN 88
 
@@ -84,6 +85,7 @@ int iwl_fw_parse(void)
    USHORT idx;
 
    rt_setmem((PVOID)&g_fw, 0, sizeof(g_fw));
+   rt_setmem((PVOID)g_cmdver, 0, sizeof(g_cmdver));
    g_fw.n_scan_channels = 40;                     /* IWM_DEFAULT_SCAN_CHANNELS                            */
    len = g_fwblob.len;
    if (len < HDR_LEN || blob_rd32(&g_fwblob, 0) != 0UL || blob_rd32(&g_fwblob, 4) != TLV_UCODE_MAGIC)
@@ -169,6 +171,23 @@ int iwl_fw_parse(void)
             g_fw.major = blob_rd32(&g_fwblob, pos);
             blob_read(&g_fwblob, pos, (UCHAR FAR *)t, 12);
             ver_str(get32((UCHAR FAR *)t), get32((UCHAR FAR *)t + 4), get32((UCHAR FAR *)t + 8));
+         }
+         break;
+      case 48:                                    /* CMD_VERSIONS: cmd, group, cmd_ver, notif_ver (4 bytes each) */
+         {
+            static const UCHAR want[CV_N - 1][2] = { {1,0x08}, {1,0x0C}, {1,0x0D}, {1,0x1C}, {5,0x17}, {5,0x0F}, {5,0x08}, {5,0x18}, {3,0x05} };
+            ULONG o;
+            USHORT k;
+
+            for (o = 0; o + 4 <= tlen; o += 4) {
+               blob_read(&g_fwblob, pos + o, (UCHAR FAR *)t, 4);
+               for (k = 0; k < CV_N - 1; k++)
+                  if (((UCHAR FAR *)t)[0] == want[k][1] && ((UCHAR FAR *)t)[1] == want[k][0]) {
+                     g_cmdver[k] = ((UCHAR FAR *)t)[2];
+                     if (k == CV_TX)
+                        g_cmdver[CV_TXN] = ((UCHAR FAR *)t)[3];
+                  }
+            }
          }
          break;
       default:                                    /* everything else (debug, WoWLAN, ...) is not needed      */

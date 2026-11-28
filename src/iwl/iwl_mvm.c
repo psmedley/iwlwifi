@@ -87,6 +87,24 @@ int iwl_send_phy_ctxt(USHORT action, UCHAR ch, UCHAR cs, UCHAR cd, UCHAR width, 
               ((ULONG)cd << PHY_RX_CHAIN_MIMO_CNT_POS);
    UCHAR band = (UCHAR)(ch > 14 ? PHY_BAND_5 : PHY_BAND_24);
 
+   if (g_cmdver[CV_PHY] >= 3) {                    /* firmware 77: PHY_CONTEXT_CMD v3/v4: id, action, channel info (8 bytes), lmac_id, rxchain_info, dsp_cfg_flags, reserved */
+      static UCHAR p3[32], rl[32];
+      int rc;
+
+      fmemset((UCHAR FAR *)p3, 0, sizeof(p3));
+      put32((UCHAR FAR *)p3, ID_AND_COLOR(0, 0));
+      put32((UCHAR FAR *)p3 + 4, (ULONG)action);
+      put32((UCHAR FAR *)p3 + 8, (ULONG)ch);
+      p3[12] = band; p3[13] = width; p3[14] = ctrl;
+      if (!g_cmdver[CV_RLC])
+         put32((UCHAR FAR *)p3 + 20, rx);
+      rc = iwl_cmd1(CMD_PHY_CONTEXT, (UCHAR FAR *)p3, sizeof(p3));
+      if (rc || g_cmdver[CV_RLC] != 2)
+         return rc;
+      fmemset((UCHAR FAR *)rl, 0, sizeof(rl));        /* RLC_CONFIG_CMD v2: phy_id, rx_chain_info, ... */
+      put32((UCHAR FAR *)rl + 4, rx);
+      return iwl_cmd1(WIDE_ID(DATA_PATH_GROUP, 0x08), (UCHAR FAR *)rl, sizeof(rl));
+   }
    if (FW_CAPA(CAPA_ULTRA_HB_CHANNELS)) {         /* the wider channel-info layout                          */
       fmemset((UCHAR FAR *)&u, 0, sizeof(u));
       u.id_and_color = ID_AND_COLOR(0, 0);
@@ -505,6 +523,12 @@ static int ax200_runtime(void)
       if (iwl_cmd1(WIDE_ID(SYSTEM_GROUP, 1), (UCHAR FAR *)soc, 8))
          tstr("[iwl: SOC configuration command refused]");
    }
+   if (g_cmdver[CV_SCD]) {                         /* firmware 77: DQA_ENABLE_CMD (DATA_PATH_GROUP 0), the command queue number */
+      static UCHAR dq[4];
+
+      put32((UCHAR FAR *)dq, 0UL);
+      iwl_cmd1(WIDE_ID(DATA_PATH_GROUP, 0), (UCHAR FAR *)dq, 4);
+   }
    step(0x35);
    if (0 && add_aux_sta())                         /* iwx scans without an auxiliary station; its queue command crashes fw 50 */
       return fail("AX200 stage 4: the auxiliary station or its queue could not be created", (ULONG)g_q22_fail);
@@ -532,31 +556,7 @@ static int ax200_runtime(void)
    return 0;
 }
 
-UCHAR g_try[8];                                 /* AX200 scan variants tried: 1 ok, 2 firmware crash, 3 other failure */
 USHORT g_scan_variant;
-
-/* The AX200 scan request crashed the firmware in field tests; until the right format is known the driver tries a
- * few variants at start-up, restarting the firmware after each crash, and records the outcome (SCANTRY). */
-static void ax200_autotest(void)
-{
-   USHORT v;
-   int rc;
-
-   for (v = 0; v < 5; v++) {
-      g_scan_variant = v;
-      rc = hw_scan();
-      g_try[v] = (UCHAR)(rc == 0 ? 1 : (g_fw_error ? 2 : 3));
-      if (rc == 0)
-         return;
-      if (!g_fw_error)
-         continue;
-      g_hw_ready = 0;
-      iwl_stop_device();
-      if (iwl_start_hw() || ax200_unified(0) || ax200_runtime())
-         return;
-   }
-   g_scan_variant = 0;
-}
 
 /* AX200: end a link by restarting the firmware (the removal commands - station, binding, MAC, PHY context - made the firmware
  * assert in field tests, with an error that has no documentation). Takes a few seconds; everything is rebuilt from scratch. */
@@ -597,6 +597,10 @@ int hw_up(void)
    step(2);
    if (iwl_fw_parse())
       return fail("the firmware file is not usable", g_fwblob.len);
+   if (g_cmdver[CV_TLC] >= 4) {                    /* firmware 77: no LQ_CMD (the firmware's rate scaling is mandatory); RX block ack needs the BAID commands, not done yet */
+      g_ax_tlc = 1;
+      g_ax_ba = 0;
+   }
    step(3);
    pci_enable();
    pci_cfg_wr32(0x40, pci_cfg_rd32(0x40) & ~0x0000FF00UL);   /* RETRY_TIMEOUT 0 (all iwlwifi drivers do this) */
@@ -627,7 +631,6 @@ int hw_up(void)
          return -1;
       if (ax200_runtime())
          return -1;
-      ax200_autotest();
       return 0;
    }
    if (run_init_image())
@@ -794,12 +797,10 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
       extern ULONG g_crash_after;
 
       ps("AX200 tlc="); ph(g_ax_tlc, 1); ps(" banotifs="); ph(g_ba22_n, 4); ps(" restarts="); ph(g_ax_restarts, 4); ps(" crash_after_join_ms="); ph(g_crash_after, 8); nl();
+      ps("CMDVER phy,scancfg,scan,tx,scd,tlc,rlc,sec,prot,txnotif="); for (k = 0; k < CV_N; k++) ph(g_cmdver[k], 2); nl();
       ps("LASTBA "); for (k = 0; k < 48; k++) ph(g_ba_dump[k], 2); nl();
       ps("LASTTXR "); for (k = 0; k < 48; k++) ph(g_txr_dump[k], 2); nl();
 
-      ps("SCANTRY var="); ph(g_scan_variant, 2); ps(" results(1 ok 2 crash 3 fail)=");
-      for (k = 0; k < 5; k++) ph(g_try[k], 2);
-      nl();
       ps("SCANCMD ");
       for (k = 0; k < 64; k++) ph(g_scan_dump[k], 2);
       nl();

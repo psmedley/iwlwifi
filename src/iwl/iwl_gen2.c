@@ -177,8 +177,9 @@ static USHORT g_dq_ok, g_dq_qid;
 
 int iwl22_txq_alloc(UCHAR sta_id, UCHAR tid, USHORT size, USHORT FAR *qid)
 {
-   static UCHAR cfg[24];
+   static UCHAR cfg[36];
    int    rc;
+   ULONG  cb;
 
    if (!g_dq_ok) {
       while (dma_get_al((USHORT)(size * TFH_SIZE), 256, &g_dring)) {      /* the ring: 128, else 64, else 32 entries */
@@ -201,13 +202,23 @@ int iwl22_txq_alloc(UCHAR sta_id, UCHAR tid, USHORT size, USHORT FAR *qid)
    g_q22_ring = g_dring.phys;
    g_q22_bc = g_dbc.phys;
    fmemset((UCHAR FAR *)cfg, 0, sizeof(cfg));
-   cfg[0] = sta_id;
-   cfg[1] = tid;
-   put16((UCHAR FAR *)cfg + 2, 1);                          /* flags: TX_QUEUE_CFG_ENABLE_QUEUE                       */
-   put32((UCHAR FAR *)cfg + 4, (ULONG)(size == 16 ? 1 : (size == 32 ? 2 : (size == 64 ? 3 : (size == 128 ? 4 : 5)))));   /* log2(size) - 3 */
-   put64((UCHAR FAR *)cfg + 8, g_q22_bc);                   /* byte_cnt_addr                                          */
-   put64((UCHAR FAR *)cfg + 16, g_q22_ring);                /* tfdq_addr                                              */
-   rc = iwl_cmd(0x1D, (UCHAR FAR *)cfg, 24, (UCHAR FAR *)0, 0, CMDF_WANT_RESP);
+   cb = (ULONG)(size == 16 ? 1 : (size == 32 ? 2 : (size == 64 ? 3 : (size == 128 ? 4 : 5))));   /* log2(size) - 3 */
+   if (g_cmdver[CV_SCD]) {                                  /* firmware 77: SCD_QUEUE_CONFIG_CMD v3 (DATA_PATH_GROUP 0x17), operation ADD */
+      put32((UCHAR FAR *)cfg + 4, 1UL << sta_id);           /* sta_mask                                               */
+      cfg[8] = 15;                                           /* TID 15: the management queue iwx puts all frames on    */
+      put32((UCHAR FAR *)cfg + 16, cb);
+      put64((UCHAR FAR *)cfg + 20, g_q22_bc);
+      put64((UCHAR FAR *)cfg + 28, g_q22_ring);
+      rc = iwl_cmd(WIDE_ID(DATA_PATH_GROUP, 0x17), (UCHAR FAR *)cfg, 36, (UCHAR FAR *)0, 0, CMDF_WANT_RESP);
+   } else {
+      cfg[0] = sta_id;
+      cfg[1] = tid;
+      put16((UCHAR FAR *)cfg + 2, 1);                       /* flags: TX_QUEUE_CFG_ENABLE_QUEUE                       */
+      put32((UCHAR FAR *)cfg + 4, cb);
+      put64((UCHAR FAR *)cfg + 8, g_q22_bc);                /* byte_cnt_addr                                          */
+      put64((UCHAR FAR *)cfg + 16, g_q22_ring);             /* tfdq_addr                                              */
+      rc = iwl_cmd(0x1D, (UCHAR FAR *)cfg, 24, (UCHAR FAR *)0, 0, CMDF_WANT_RESP);
+   }
    if (rc || g_resp_len < 8) {
       g_q22_fail = 3;
       return -3;
