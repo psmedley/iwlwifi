@@ -425,3 +425,7 @@ Suspects not yet excluded: the group key (ADD_STA_KEY for the GTK; diagnostic `A
 
 **AX200, group key slot (build 2bfc4f7): the group key in slot 2 (`AX200GTK = 2`) instead of slot 1 removed the startup crash** (firmware dead ~1.2 s after every second join with slot 1; with slot 2 two downloads completed at 7 and 8.14 MB/s, `restarts` 6 instead of 42).
 Slot 2 is now the default (`AX200GTK = 1` restores slot 1; 0 skips the group key; 3 = slot 2 without the key-map bit). Remaining: a crash minutes into heavy traffic (145 s after the join, during an upload; UMAC 0x5D).
+
+**AX200, status at the end of the first long session (build 6267c7a, group key slot 2):** the 1-second startup crash is gone, but the firmware still dies at random within seconds to minutes of bulk traffic in a large share of the joins
+(`crash_after_join_ms` 0FE5 = 4 s, B543 = 46 s, 2382B = 145 s; LMAC 0xEDC or UMAC 0x5D); both of the last two crashes came right after a 350-byte data frame (an HTTP request) went out, and several earlier ones right after a burst of full-size received frames.
+Recovery works (the driver restarts the firmware and the supplicant reconnects), downloads that survive run at 7 - 9.5 MB/s. Not tried: firmware 77 / 59 (needs newer command versions: PHY context v3, scan v14, ADD_STA v12, MAC context v5, TLC v3 at least).
