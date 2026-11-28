@@ -275,8 +275,17 @@ static int time_event(USHORT add, USHORT duration, USHORT max_delay)
    static time_event_cmd_t c;
    int rc;
 
-   if (g_cmdver[CV_PROT])                          /* firmware 77: SESSION_PROTECTION_CMD made the firmware assert (UMAC 0x11A) in the field test; the driver never leaves the channel anyway */
-      return -1;
+   if (g_cmdver[CV_PROT]) {                        /* firmware 77: SESSION_PROTECTION_CMD (MAC_CONF_GROUP 3, 5): without it the firmware gives an unassociated station no air time; it ends by itself */
+      static UCHAR sp[24];
+
+      if (!add)
+         return 0;
+      fmemset((UCHAR FAR *)sp, 0, sizeof(sp));
+      put32((UCHAR FAR *)sp, ID_AND_COLOR(0, 0));
+      put32((UCHAR FAR *)sp + 4, (ULONG)FW_CTXT_ACTION_ADD);
+      put32((UCHAR FAR *)sp + 12, 900UL);          /* conf_id ASSOC (0), duration_tu */
+      return iwl_cmd1(WIDE_ID(3, 5), (UCHAR FAR *)sp, 24);
+   }
    fmemset((UCHAR FAR *)&c, 0, sizeof(c));
    c.id_and_color = ID_AND_COLOR(0, 0);
    if (add) {
