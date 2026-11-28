@@ -563,9 +563,9 @@ static void pi_line(char *l)
          g_rateadapt = (UCHAR)(*v == '0' ? 0 : 1);
          return;
       }
-      if (eqn(k, (USHORT)(e - k), "ax200gtk")) {      /* AX200GTK = 0 | 1: install the group key (default 1); 0, 2, 3 are diagnostics (no group key; key at offset 2; without the key-map bit) */
+      if (eqn(k, (USHORT)(e - k), "ax200gtk")) {      /* AX200GTK = 0 | 1: group key slot on the AX200: 2 (default), 1 (the old slot, crashes), 0 (not installed), 3 (slot 2 without the key-map bit) */
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
-         g_ax_gtk = (UCHAR)(*v == '0' ? 0 : (*v == '2' ? 2 : (*v == '3' ? 3 : 1)));
+         g_ax_gtk = (UCHAR)(*v == '0' ? 0 : (*v == '1' ? 1 : (*v == '3' ? 3 : 2)));
          return;
       }
       if (eqn(k, (USHORT)(e - k), "ax200ba")) {       /* AX200BA = 0 | 1: receive block-ack sessions on the AX200 (default 1) */

@@ -783,9 +783,9 @@ static int sta_key(UCHAR FAR *key, USHORT pairwise, UCHAR idx, USHORT remove)
 
    fmemset((UCHAR FAR *)&c, 0, sizeof(c));
    c.sta_id = STATION_ID;
-   c.key_offset = (UCHAR)(pairwise ? 0 : (g_cfg->family == IWL_FAM_22000 ? 1 : 1 + (idx & 3)));   /* iwx: the group key is at offset 1 */
-   if (!pairwise && g_cfg->family == IWL_FAM_22000 && g_ax_gtk == 2)
-      c.key_offset = 2;                            /* AX200GTK = 2: experiment, the group key at offset 2 */
+   c.key_offset = (UCHAR)(pairwise ? 0 : (g_cfg->family == IWL_FAM_22000 ? 2 : 1 + (idx & 3)));   /* AX200: the group key at offset 2 (at offset 1 the firmware died about a second after the join) */
+   if (!pairwise && g_cfg->family == IWL_FAM_22000 && g_ax_gtk == 1)
+      c.key_offset = 1;                            /* AX200GTK = 1: the old offset */
    c.key_flags = (USHORT)(STA_KEY_FLG_WEP_KEY_MAP | ((USHORT)(pairwise ? 0 : (idx & 3)) << STA_KEY_FLG_KEYID_POS));
    if (remove)
       c.key_flags |= STA_KEY_NOT_VALID | STA_KEY_FLG_NO_ENC;

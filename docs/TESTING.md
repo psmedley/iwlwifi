@@ -422,3 +422,6 @@ Block-ack on is now the default. `MQBUFS` goes up to 480 (the 512-entry ring min
 **AX200, startup crash roulette (builds ec94a09 to 487877c):** the firmware dies about 1.2 s after a join completes in roughly half of the joins (`crash_after_join_ms=4AB`, UMAC 0x5D or LMAC 0xEDC), just as the group key is installed and DHCP / the first broadcast traffic starts.
 The driver restarts the firmware and the supplicant reconnects (42 restarts in one session); a connection that gets past the first seconds ran a 285 MB wget at 7.44 MB/s and earlier ones at 9.5 MB/s.
 Suspects not yet excluded: the group key (ADD_STA_KEY for the GTK; diagnostic `AX200GTK = 0`), the first broadcast / multicast receive. Excluded: data ring size, rate scaling (TLC), aggregation, streams, width, receive buffer count.
+
+**AX200, group key slot (build 2bfc4f7): the group key in slot 2 (`AX200GTK = 2`) instead of slot 1 removed the startup crash** (firmware dead ~1.2 s after every second join with slot 1; with slot 2 two downloads completed at 7 and 8.14 MB/s, `restarts` 6 instead of 42).
+Slot 2 is now the default (`AX200GTK = 1` restores slot 1; 0 skips the group key; 3 = slot 2 without the key-map bit). Remaining: a crash minutes into heavy traffic (145 s after the join, during an upload; UMAC 0x5D).
