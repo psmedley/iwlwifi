@@ -161,6 +161,16 @@ static int mac_ctxt(ULONG action, USHORT assoc)
    if (g_jht)
       c.qos_flags |= MAC_QOS_FLG_TGN;
    c.filter_flags = MAC_FILTER_ACCEPT_GRP;
+   {
+      ULONG dp = g_jdtim ? (ULONG)g_jdtim : 1UL, bi = g_jbcn ? (ULONG)g_jbcn : 100UL;   /* the intervals are needed before association too (firmware 77 divides by them for session protection) */
+      ULONG di0 = (ULONG)rt_imul16((int)bi, (int)dp);
+
+      c.u.sta.bi = bi;
+      c.u.sta.bi_reciprocal = u32_div(0xFFFFFFFFUL, bi);
+      c.u.sta.dtim_interval = di0;
+      c.u.sta.dtim_reciprocal = u32_div(0xFFFFFFFFUL, di0);
+      c.u.sta.listen_interval = 10;
+   }
    if (!assoc || !g_jaid || !n) {
       c.filter_flags |= MAC_FILTER_IN_BEACON;      /* beacons pass while not associated                    */
    } else {
