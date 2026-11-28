@@ -523,12 +523,6 @@ static int ax200_runtime(void)
       if (iwl_cmd1(WIDE_ID(SYSTEM_GROUP, 1), (UCHAR FAR *)soc, 8))
          tstr("[iwl: SOC configuration command refused]");
    }
-   if (g_cmdver[CV_SCD]) {                         /* firmware 77: DQA_ENABLE_CMD (DATA_PATH_GROUP 0), the command queue number */
-      static UCHAR dq[4];
-
-      put32((UCHAR FAR *)dq, 0UL);
-      iwl_cmd1(WIDE_ID(DATA_PATH_GROUP, 0), (UCHAR FAR *)dq, 4);
-   }
    step(0x35);
    if (0 && add_aux_sta())                         /* iwx scans without an auxiliary station; its queue command crashes fw 50 */
       return fail("AX200 stage 4: the auxiliary station or its queue could not be created", (ULONG)g_q22_fail);
