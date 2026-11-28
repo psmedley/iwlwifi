@@ -784,6 +784,8 @@ static int sta_key(UCHAR FAR *key, USHORT pairwise, UCHAR idx, USHORT remove)
    fmemset((UCHAR FAR *)&c, 0, sizeof(c));
    c.sta_id = STATION_ID;
    c.key_offset = (UCHAR)(pairwise ? 0 : (g_cfg->family == IWL_FAM_22000 ? 1 : 1 + (idx & 3)));   /* iwx: the group key is at offset 1 */
+   if (!pairwise && g_cfg->family == IWL_FAM_22000 && g_ax_gtk == 2)
+      c.key_offset = 2;                            /* AX200GTK = 2: experiment, the group key at offset 2 */
    c.key_flags = (USHORT)(STA_KEY_FLG_WEP_KEY_MAP | ((USHORT)(pairwise ? 0 : (idx & 3)) << STA_KEY_FLG_KEYID_POS));
    if (remove)
       c.key_flags |= STA_KEY_NOT_VALID | STA_KEY_FLG_NO_ENC;
@@ -793,6 +795,8 @@ static int sta_key(UCHAR FAR *key, USHORT pairwise, UCHAR idx, USHORT remove)
    }
    if (!pairwise)
       c.key_flags |= STA_KEY_MULTICAST;
+   if (!pairwise && g_cfg->family == IWL_FAM_22000 && g_ax_gtk == 3)
+      c.key_flags &= (USHORT)~STA_KEY_FLG_WEP_KEY_MAP;   /* AX200GTK = 3: experiment, without the 'key map' bit */
    rc = iwl_cmd_status(CMD_ADD_STA_KEY, (UCHAR FAR *)&c, (USHORT)(FW_API(API_TKIP_MIC_KEYS) ? 76 : 64), &st);
    if (rc == 0 && (st & 0xFFUL) != ADD_STA_SUCCESS)
       rc = -13;
@@ -801,7 +805,7 @@ static int sta_key(UCHAR FAR *key, USHORT pairwise, UCHAR idx, USHORT remove)
 
 int hw_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx)
 {
-   if (g_cfg->family == IWL_FAM_22000 && !pairwise && !g_ax_gtk)   /* experiment AX200GTK = 0: the group key is not installed (the firmware died 1.2 s after the join) */
+   if (g_cfg->family == IWL_FAM_22000 && !pairwise && g_ax_gtk == 0)   /* experiment AX200GTK = 0: the group key is not installed (the firmware died 1.2 s after the join) */
       return 0;
    if (klen != 16 || !g_sta_on)
       return -1;
