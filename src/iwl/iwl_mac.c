@@ -801,6 +801,8 @@ static int sta_key(UCHAR FAR *key, USHORT pairwise, UCHAR idx, USHORT remove)
 
 int hw_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx)
 {
+   if (g_cfg->family == IWL_FAM_22000 && !pairwise && !g_ax_gtk)   /* experiment AX200GTK = 0: the group key is not installed (the firmware died 1.2 s after the join) */
+      return 0;
    if (klen != 16 || !g_sta_on)
       return -1;
    if (sta_key(key, pairwise, idx, 0))
