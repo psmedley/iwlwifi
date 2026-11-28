@@ -246,6 +246,10 @@ static int add_sta(USHORT update)
       c.station_flags |= (ULONG)(g_j80 ? g_jvexp : (g_ampdu_par & 3)) << STA_FLG_MAX_AGG_SIZE_SHIFT;
       c.station_flags |= (ULONG)((g_ampdu_par >> 2) & 7) << STA_FLG_AGG_MPDU_DENS_SHIFT;
    }
+   if (g_cmdver[CV_SCD]) {                         /* firmware 77: iwx leaves every TID enabled (a disabled TID 15 would stop the management frames) */
+      c.tid_disable_tx = 0;
+      c.modify_mask &= (USHORT)~STA_MODIFY_TID_DISABLE_TX;
+   }
    if (g_cfg->family == IWL_FAM_22000) {           /* gen2: the queue is created by SCD_QUEUE_CFG, so no queue mask; the TIDs stay disabled for aggregation (all ones, as Linux) until a BA agreement exists */
       c.tfd_queue_msk = 0;
       c.modify_mask &= (USHORT)~STA_MODIFY_QUEUES;
