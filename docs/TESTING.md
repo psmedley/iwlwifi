@@ -418,3 +418,7 @@ Channels 11 and 149 (not DFS) ran for hundreds of MB. Not understood; Linux join
 
 **AX200, channel 149 VHT80, 256 buffers:** with `AX200BA = 1`: 10/10 pings, a download completed at 9.52 MB/s; the next one stopped at 97% (6.2 MB/s, UMAC 0x5D); without block-ack the download crashes within seconds (0x5D, TXOK ~36).
 Block-ack on is now the default. `MQBUFS` goes up to 480 (the 512-entry ring minus a margin): the firmware's RX FIFO watchdog fires when the host is slow to return buffers (interrupt latency of 80 ms is normal on OS/2).
+
+**AX200, startup crash roulette (builds ec94a09 to 487877c):** the firmware dies about 1.2 s after a join completes in roughly half of the joins (`crash_after_join_ms=4AB`, UMAC 0x5D or LMAC 0xEDC), just as the group key is installed and DHCP / the first broadcast traffic starts.
+The driver restarts the firmware and the supplicant reconnects (42 restarts in one session); a connection that gets past the first seconds ran a 285 MB wget at 7.44 MB/s and earlier ones at 9.5 MB/s.
+Suspects not yet excluded: the group key (ADD_STA_KEY for the GTK; diagnostic `AX200GTK = 0`), the first broadcast / multicast receive. Excluded: data ring size, rate scaling (TLC), aggregation, streams, width, receive buffer count.
