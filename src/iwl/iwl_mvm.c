@@ -17,7 +17,7 @@ USHORT g_alive_len;                             /* length of the ALIVE notificat
 UCHAR  g_alive_hdr[16];
 static USHORT g_unhandled, g_last_unhandled, g_fw_errors_seen;
 static USHORT g_unh_qid, g_unh_idx, g_unh_len, g_unh_by[256];
-static UCHAR  g_unh_d[8];
+static UCHAR  g_unh_d[24];
 static ULONG  g_last_fw_err, g_last_fw_err_cmd;
 
 /* ---- antennas --------------------------------------------------------------------------------------- */
@@ -390,7 +390,7 @@ void iwl_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
          g_unh_qid = qid;
          g_unh_idx = idx;
          g_unh_len = len;
-         fmemcpy((UCHAR FAR *)g_unh_d, p, (USHORT)(len < 8 ? len : 8));
+         fmemcpy((UCHAR FAR *)g_unh_d, p, (USHORT)(len < 24 ? len : 24));
          if (code < 256 && g_unh_by[code] < 0xFFFF)
             g_unh_by[code]++;
       }
@@ -728,7 +728,7 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
       USHORT n = 0;
 
       ps("UNH last code="); ph(g_last_unhandled, 4); ps(" qid="); ph(g_unh_qid, 2); ps(" idx="); ph(g_unh_idx, 2);
-      ps(" len="); ph(g_unh_len, 4); ps(" data="); for (i = 0; i < 8; i++) ph(g_unh_d[i], 2);
+      ps(" len="); ph(g_unh_len, 4); ps(" data="); for (i = 0; i < 24; i++) ph(g_unh_d[i], 2);
       ps(" by code:");
       for (i = 0; i < 256 && n < 6; i++)
          if (g_unh_by[i]) { ps(" "); ph(i, 2); ps("x"); ph(g_unh_by[i], 4); n++; }

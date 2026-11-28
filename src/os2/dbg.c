@@ -321,7 +321,7 @@ static void build_status(void)
    {
       extern USHORT g_lost_reason; extern UCHAR g_lost_fc;
 
-      ps("LOST last deauth(C0)/disassoc(A0) from the AP: frame="); ph(g_lost_fc, 2); ps(" reason="); ph(g_lost_reason, 4); nl();
+      ps("LOST last deauth(C0)/disassoc(A0) from the AP: frame="); ph(g_lost_fc, 2); ps(" reason="); ph(g_lost_reason, 4); { extern ULONG g_lost_ms, g_join_ms; ps(" ms_after_join="); ph(g_lost_ms - g_join_ms, 8); } nl();
    }
    ps("WIDTH maxwidth="); ph(g_maxw, 1);
    if (g_jnet) {
