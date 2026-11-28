@@ -197,6 +197,10 @@ static int mac_ctxt(ULONG action, USHORT assoc)
       c.u.sta.assoc_id = g_jaid;
       c.u.sta.assoc_beacon_arrive_time = n->rx_time;
    }
+   if (g_cmdver[CV_PROT]) {                        /* firmware 77: the reciprocals are reserved fields now (a non-zero value made the firmware assert, UMAC 0x12A) */
+      c.u.sta.bi_reciprocal = 0;
+      c.u.sta.dtim_reciprocal = 0;
+   }
    return iwl_cmd1(CMD_MAC_CONTEXT, (UCHAR FAR *)&c, sizeof(c));
 }
 

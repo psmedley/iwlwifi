@@ -443,3 +443,5 @@ First fw 77 test: `DQA_ENABLE` (sent as iwx does) crashed the firmware (UMAC 0x2
 **AX200 firmware 77, fourth test (build 2044f15, TIDs enabled): same: 3 authentication frames per attempt are queued, no TX response, no AP frame.** Firmware 77 has the SESSION_PROT_CMD capability, and then the firmware gives an unassociated MAC no air time without a protection session; the earlier assert may have come from the disabled TIDs. Session protection is sent again.
 
 **AX200 firmware 77, fifth test (build aeb5d58): session protection asserts again (UMAC 0x11A, cmd 0x0305) with all TIDs enabled.** The MAC context sent before the association had beacon interval 0 and DTIM interval 0 (firmware 50 accepted that; iwx always fills them); they are now always filled in (beacon interval from the AP, DTIM period 1 if unknown).
+
+**AX200 firmware 77, sixth test (build 401fa73): the firmware now asserts in MAC_CONTEXT_CMD (UMAC 0x12A, data 028F5C28 = 0xFFFFFFFF / 100, the beacon-interval reciprocal).** In the version 5 layout the two reciprocal fields are reserved (iwx: `reserved1`, `data_policy`); they are sent as 0 on firmware 77 now (bi and dtim_interval stay filled).
