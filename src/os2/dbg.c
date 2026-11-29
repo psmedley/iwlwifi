@@ -406,6 +406,14 @@ static void build_status(void)
       }
       nl();
    }
+   {
+      extern USHORT dma_nchunks(void), dma_chunk_free(USHORT c), g_txs;
+      USHORT q;
+
+      ps("DMAPOOL chunks="); ph(dma_nchunks(), 2); ps(" txslots="); ph(g_txs, 2); ps(" free bytes per chunk:");
+      for (q = 0; q < dma_nchunks(); q++) { ps(" "); ph(dma_chunk_free(q), 4); }
+      nl();
+   }
    ps("NDIS reg="); ph(ndis_state(8), 1); ps(" status="); ph(ndis_state(0), 4); ps(" filter="); ph(ndis_state(1), 4);
    ps(" rxbufs="); ph(ndis_state(6), 2); ps(" txbuf="); ph(ndis_state(7), 1); ps(" tx="); ph(ndis_state(2), 4);
    ps(" txhw="); ph(ndis_state(3), 4); ps(" rx="); ph(ndis_state(4), 4); ps(" nobuf="); ph(ndis_state(5), 4); nl();

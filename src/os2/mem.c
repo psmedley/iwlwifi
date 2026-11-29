@@ -101,6 +101,10 @@ USHORT dma_free_bytes(void)
    return best;
 }
 
+/* for the status text: chunks granted by the system, bytes still free in each (high 8 bits unused) */
+USHORT dma_nchunks(void) { return g_nchunk; }
+USHORT dma_chunk_free(USHORT c) { return (USHORT)(CHUNK_TOP - g_cused[c]); }
+
 ULONG dma_big(ULONG size)
 {
    static ULONG ph;
