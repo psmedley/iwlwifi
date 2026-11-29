@@ -308,7 +308,9 @@ static void build_status(void)
    ps("DBG=");  ph(g_dbg_n, 4); ps(" ADDR="); ph(g_dbg_addr, 8); ps(" VAL="); ph(g_dbg_val, 8); nl();
    ps("LINK="); ps(g_joined ? "JOINED " : "none "); ph(g_jch, 2); ps(" AID="); ph(g_jaid, 4);
    ps(" JFAIL="); ph(g_jfail, 2); ps(g_open_net ? " OPEN" : " RSN"); ps(g_ptk_on ? " PTK" : " nokey");
-   ps(g_authorized ? " AUTHORIZED" : ""); ps(g_jht ? (g_j80 ? " VHT80" : (g_j40 ? " HT40" : " HT20")) : " legacy"); ps(" NSS="); ph(g_jnss, 1); ps(" SCO="); ph(g_jsco, 1); nl();
+   ps(g_authorized ? " AUTHORIZED" : ""); ps(g_jht ? (g_j80 ? " VHT80" : (g_j40 ? " HT40" : " HT20")) : " legacy"); ps(" NSS="); ph(g_jnss, 1); ps(" SCO="); ph(g_jsco, 1);
+   { USHORT q; ps(" BSSID="); for (q = 0; q < 6; q++) ph(g_jbssid[q], 2); ps(" rssi(256-dBm)="); ph((ULONG)(UCHAR)sta_rssi(), 2); }
+   nl();
    ps("SEC authmode="); ph(g_authmode, 8); ps(" encstat="); ph(g_encstat, 8); ps(" (a join needs 7/6 = WPA2-PSK CCMP, or 0 or 2 / 1 = open)"); nl();
    {
       extern ULONG g_seclog[12]; extern USHORT g_seclog_n;
@@ -424,7 +426,9 @@ static void build_status(void)
       ps("NET="); ph(g_net[i].ch, 2); ps(" ");
       ph((ULONG)(UCHAR)g_net[i].rssi, 2); ps(g_net[i].htc ? " HT " : " -- ");
       pfs((char FAR *)g_net[i].ssid, g_net[i].len);
-      ps(" sec="); ph(sta_net_sec(i), 1); ps(" ielen="); ph(g_net[i].ielen, 3); nl();
+      ps(" sec="); ph(sta_net_sec(i), 1); ps(" ielen="); ph(g_net[i].ielen, 3);
+      { USHORT q; ps(" bssid="); for (q = 0; q < 6; q++) ph(g_net[i].bssid[q], 2); }
+      nl();
    }
 }
 
