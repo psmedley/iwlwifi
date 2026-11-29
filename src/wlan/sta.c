@@ -475,7 +475,7 @@ static void ba_addba_request(UCHAR FAR *f, USHORT len)
    int    bi;
    ba_t  *b;
 
-   if (len < 24 + 9)
+   if (len < 24 + 9 || g_ax_ba == 2)                    /* AX200BA = 2: no answer at all (diagnostic)          */
       return;
    params = get16(f + 27);                              /* A-MSDU 0, policy 1, TID 5..2, buffer size 15..6     */
    tid = (UCHAR)((params >> 2) & 0x0F);
