@@ -852,11 +852,36 @@ USHORT sta_eapol_get(UCHAR FAR *dst, USHORT max)
    return n;
 }
 
+/* The last 24 Ethernet frames that crossed the driver (status text DATALOG): time (low 16 bits of ms), direction, type, IP protocol, length, UDP port / TCP flags. */
+USHORT g_dlg[24][5], g_dlg_n;
+
+static void data_log(UCHAR dir, UCHAR FAR *eth, USHORT len)
+{
+   USHORT *e = g_dlg[g_dlg_n % 24];
+   UCHAR  pr = 0;
+   USHORT x = 0;
+
+   if (eth[12] == 0x08 && eth[13] == 0x00 && len >= 38) {
+      pr = eth[23];
+      if (pr == 17)
+         x = (USHORT)((eth[36] << 8) | eth[37]);          /* UDP destination port                                */
+      else if (pr == 6 && len >= 48)
+         x = eth[47];                                      /* TCP flags                                           */
+   }
+   e[0] = (USHORT)dd_ms();
+   e[1] = (USHORT)((dir << 8) | pr);
+   e[2] = (USHORT)((eth[12] << 8) | eth[13]);
+   e[3] = len;
+   e[4] = x;
+   g_dlg_n++;
+}
+
 static void rx_eth(UCHAR FAR *eth, USHORT len)
 {
    static USHORT h;                                    /* address passed on: static (SS != DS)               */
    UCHAR FAR *d;
 
+   data_log(1, eth, len);
    if (eth[12] == 0x88 && eth[13] == 0x8E) {           /* EAPOL: to the supplicant, never to the stack      */
       g_rx_eapol++;
       if (g_eqn >= EQ_N || len > EQ_SZ) {
@@ -977,6 +1002,7 @@ static int tx_eth(UCHAR FAR *eth, USHORT len, USHORT flags)
 
    if (len < 14)
       return -1;
+   data_log(0, eth, len);
    fl = rt_irq_save();
    if (rt_lock_acquire(&g_txlk, (USHORT)(rt_cpu_id() + 1))) {
       rt_irq_restore(fl);                              /* re-entered on this CPU: busy                       */

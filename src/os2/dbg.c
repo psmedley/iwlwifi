@@ -366,6 +366,18 @@ static void build_status(void)
 
       ps("RXFLAGS data frames: retry="); ph(g_rx_retry, 4); ps(" big(>1000 bytes)="); ph(g_rx_big, 4); ps(" moredata="); ph(g_rx_more, 4); ps(" pm="); ph(g_rx_pm, 4); nl();
    }
+   {
+      extern USHORT g_dlg[24][5], g_dlg_n;
+      USHORT q, mm = g_dlg_n > 24 ? 24 : g_dlg_n;
+
+      ps("DATALOG n="); ph(g_dlg_n, 4); ps(" now16="); ph((USHORT)dd_ms(), 4); ps(" ms16/dir(1 rx)+ip proto/ethertype/len/udp port or tcp flags (oldest first):");
+      for (q = 0; q < mm; q++) {
+         USHORT *e = g_dlg[(g_dlg_n > 24 ? g_dlg_n + q : q) % 24];
+
+         ps(" "); ph(e[0], 4); ps("/"); ph(e[1], 4); ps("/"); ph(e[2], 4); ps("/"); ph(e[3], 3); ps("/"); ph(e[4], 2);
+      }
+      nl();
+   }
    ps("NDIS reg="); ph(ndis_state(8), 1); ps(" status="); ph(ndis_state(0), 4); ps(" filter="); ph(ndis_state(1), 4);
    ps(" rxbufs="); ph(ndis_state(6), 2); ps(" txbuf="); ph(ndis_state(7), 1); ps(" tx="); ph(ndis_state(2), 4);
    ps(" txhw="); ph(ndis_state(3), 4); ps(" rx="); ph(ndis_state(4), 4); ps(" nobuf="); ph(ndis_state(5), 4); nl();
