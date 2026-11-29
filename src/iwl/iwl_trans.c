@@ -187,6 +187,7 @@ ULONG  g_rx_lnf;                                /* len_n_flags of the packet bei
 typedef struct {
    USHORT qid;
    USHORT cur, tail, queued;
+   USHORT wp;                                  /* gen2: the write pointer the device sees: free running modulo 256, the ring slot is wp & (size - 1) (Linux iwl_txq_inc_wrap) */
    DMA    tfd;                                  /* 256 TFDs of 128 bytes, 256-byte aligned                */
    DMA    buf;                                  /* slots (command queue, the BE data queue)              */
    USHORT nslot, slotsz;
@@ -309,7 +310,7 @@ static void reset_rings(void)
          continue;
       if (g_cfg->family != IWL_FAM_22000)          /* gen2: the rings are in iwl_gen2.c */
          fmemset(DPTR(g_txq[i].tfd), 0, TFD_QUEUE_SIZE_MAX * TFD_SIZE);
-      g_txq[i].cur = g_txq[i].tail = g_txq[i].queued = 0;
+      g_txq[i].cur = g_txq[i].tail = g_txq[i].queued = g_txq[i].wp = 0;
       fmemset((UCHAR FAR *)g_txq[i].busy, 0, TX_SLOTS);
    }
    fmemset(DPTR(g_sched), 0, (USHORT)(IWL_MAX_QUEUES * TFD_QUEUE_BC_SIZE * 2));
@@ -1065,7 +1066,7 @@ int iwl22_dataq_create(USHORT sta)
    if (iwl22_txq_alloc((UCHAR)sta, 0, 32, &qid))   /* TID 0: the best-effort FIFO (TID 15 maps to the small management FIFO on this API: a 1.5 KB frame crashed the firmware) */
       return -1;
    q->qid = qid;
-   q->cur = q->tail = q->queued = 0;
+   q->cur = q->tail = q->queued = q->wp = 0;
    fmemset((UCHAR FAR *)q->busy, 0, TX_SLOTS);
    return 0;
 }
@@ -1267,7 +1268,8 @@ static int cmd_queue(USHORT id, UCHAR FAR *d0, USHORT l0, UCHAR FAR *d1, USHORT 
    if (g_cfg->family == IWL_FAM_22000) {          /* gen2: 32 entries; the write pointer and the queue id (bits 16 and up) */
       q->queued++;
       q->cur = (USHORT)((q->cur + 1) & (CMD_SLOTS - 1));
-      iwl_wr(HBUS_TARG_WRPTR, (ULONG)q->cur | ((ULONG)q->qid << 16));
+      q->wp = (USHORT)((q->wp + 1) & 0xFF);       /* the device counts modulo 256: a pointer wrapped at 32 made it run the old slots again (0203, 0C00 ...) */
+      iwl_wr(HBUS_TARG_WRPTR, (ULONG)q->wp | ((ULONG)q->qid << 16));
    } else
       kick(q);
    rt_lock_release(&g_cmdlk);
@@ -1376,7 +1378,8 @@ int iwl_txq_kick(USHORT qi, USHORT idx, USHORT cmdlen, USHORT paylen, USHORT tot
       q->stamp[s] = (USHORT)dd_ms();
       q->queued++;
       q->cur = (USHORT)((q->cur + 1) & (DQ_N - 1));
-      iwl_wr(HBUS_TARG_WRPTR, (ULONG)q->cur | ((ULONG)q->qid << 16));
+      q->wp = (USHORT)((q->wp + 1) & 0xFF);
+      iwl_wr(HBUS_TARG_WRPTR, (ULONG)q->wp | ((ULONG)q->qid << 16));
       return 0;
    }
    a[0] = ph;       n[0] = 16;
