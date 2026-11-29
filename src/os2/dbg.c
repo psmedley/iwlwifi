@@ -391,6 +391,19 @@ static void build_status(void)
       }
       nl();
    }
+   {
+      extern USHORT g_evf[32][3], g_evf_n;
+      extern ULONG g_evf_ms;
+      USHORT q, mm = g_evf_n > 32 ? 32 : g_evf_n;
+
+      ps("EVLOG at the firmware's last first error (ms="); ph(g_evf_ms, 8); ps(") ms16/type(0 cmd, 1 rx, 2 tx frame length)/code:");
+      for (q = 0; q < mm; q++) {
+         USHORT *e = g_evf[(g_evf_n > 32 ? g_evf_n + q : q) & 31];
+
+         ps(" "); ph(e[0], 4); ps("/"); ph(e[1], 1); ps("/"); ph(e[2], 4);
+      }
+      nl();
+   }
    ps("NDIS reg="); ph(ndis_state(8), 1); ps(" status="); ph(ndis_state(0), 4); ps(" filter="); ph(ndis_state(1), 4);
    ps(" rxbufs="); ph(ndis_state(6), 2); ps(" txbuf="); ph(ndis_state(7), 1); ps(" tx="); ph(ndis_state(2), 4);
    ps(" txhw="); ph(ndis_state(3), 4); ps(" rx="); ph(ndis_state(4), 4); ps(" nobuf="); ph(ndis_state(5), 4); nl();
