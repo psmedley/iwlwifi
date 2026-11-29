@@ -29,7 +29,7 @@ UCHAR  g_j40, g_jsco, g_jnss = 1;
 UCHAR  g_j80, g_jcf0, g_jvrx[2], g_jvsgi80, g_jvexp;
 USHORT g_jnrates;
 UCHAR  g_forcech, g_maxw = 2, g_maxnss = 2;      /* MAXWIDTH: 0 = 20, 1 = 40, 2 = 80 MHz (VHT)                  */
-USHORT g_link_lost;
+USHORT g_link_lost, g_ap_dropped;               /* g_ap_dropped: the AP sent a deauthentication / disassociation (a beacon must not clear it) */
 net_t *g_jnet;
 USHORT g_rx_mgmt[16];
 USHORT g_rx_retry, g_rx_big, g_rx_more, g_rx_pm;      /* received data frames: retry bit, longer than 1000 bytes, more-data bit, power-management bit */
@@ -755,6 +755,8 @@ static void sta_mgmt_rx(UCHAR FAR *f, USHORT len)
       g_dlog_n++;
       g_lost_reason = (USHORT)(len >= 26 ? get16(f + 24) : 0xFFFF);   /* the AP's reason code (status text LOST) */
       g_link_lost = 1;
+      if (g_joined && mac_eq(f + 10, (UCHAR FAR *)g_jbssid))
+         g_ap_dropped = 1;
    } else if (fc0 == 0xD0 && len >= 26 && g_joined) {    /* action                                            */
       if (f[24] == 3 && f[25] == 0)                      /* block ack: ADDBA request                          */
          ba_addba_request(f, len);
@@ -1213,16 +1215,18 @@ void sta_leave(void)
    g_jnss = 1;
    abort_join();
    g_link_lost = 0;
+   g_ap_dropped = 0;
 }
 
 /* Request path: notice that the AP is gone (deauthentication, disassociation, missed beacons). */
 void sta_poll(void)
 {
-   if (g_link_lost && g_joined) {
+   if ((g_link_lost || g_ap_dropped) && g_joined) {
       tstr("[link lost]"); tnl();
       sta_leave();
    }
    g_link_lost = 0;
+   g_ap_dropped = 0;
 }
 
 /* ---- keys ------------------------------------------------------------------------------------------- */
