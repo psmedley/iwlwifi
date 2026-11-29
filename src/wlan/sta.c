@@ -20,6 +20,8 @@ USHORT g_jfail;
 USHORT g_lost_reason = 0xFFFF;
 ULONG  g_lost_ms, g_dlog_ms[8];
 UCHAR  g_dlog_fc[8];
+extern USHORT g_dlg[24][5], g_dlg_n, g_dlf[24][5], g_dlf_n;
+extern ULONG g_dlf_ms;
 USHORT g_dlog_rs[8], g_dlog_n;
 UCHAR  g_lost_fc;
 UCHAR  g_jreq[200], g_jres[160];
@@ -755,8 +757,14 @@ static void sta_mgmt_rx(UCHAR FAR *f, USHORT len)
       g_dlog_n++;
       g_lost_reason = (USHORT)(len >= 26 ? get16(f + 24) : 0xFFFF);   /* the AP's reason code (status text LOST) */
       g_link_lost = 1;
-      if (g_joined && mac_eq(f + 10, (UCHAR FAR *)g_jbssid))
+      if (g_joined && mac_eq(f + 10, (UCHAR FAR *)g_jbssid)) {
+         if (!g_ap_dropped) {                              /* the first frame of a drop: freeze the data log      */
+            fmemcpy((UCHAR FAR *)g_dlf, (UCHAR FAR *)g_dlg, sizeof(g_dlg));
+            g_dlf_n = g_dlg_n;
+            g_dlf_ms = g_lost_ms;
+         }
          g_ap_dropped = 1;
+      }
    } else if (fc0 == 0xD0 && len >= 26 && g_joined) {    /* action                                            */
       if (f[24] == 3 && f[25] == 0)                      /* block ack: ADDBA request                          */
          ba_addba_request(f, len);
@@ -853,7 +861,8 @@ USHORT sta_eapol_get(UCHAR FAR *dst, USHORT max)
 }
 
 /* The last 24 Ethernet frames that crossed the driver (status text DATALOG): time (low 16 bits of ms), direction, type, IP protocol, length, UDP port / TCP flags. */
-USHORT g_dlg[24][5], g_dlg_n;
+USHORT g_dlg[24][5], g_dlg_n, g_dlf[24][5], g_dlf_n;      /* g_dlf: a copy taken when the AP dropped us */
+ULONG  g_dlf_ms;
 
 static void data_log(UCHAR dir, UCHAR FAR *eth, USHORT len)
 {

@@ -374,7 +374,20 @@ static void build_status(void)
       for (q = 0; q < mm; q++) {
          USHORT *e = g_dlg[(g_dlg_n > 24 ? g_dlg_n + q : q) % 24];
 
-         ps(" "); ph(e[0], 4); ps("/"); ph(e[1], 4); ps("/"); ph(e[2], 4); ps("/"); ph(e[3], 3); ps("/"); ph(e[4], 2);
+         ps(" "); ph(e[0], 4); ps("/"); ph(e[1], 4); ps("/"); ph(e[2], 4); ps("/"); ph(e[3], 3); ps("/"); ph(e[4], 4);
+      }
+      nl();
+   }
+   {
+      extern USHORT g_dlf[24][5], g_dlf_n;
+      extern ULONG g_dlf_ms;
+      USHORT q, mm = g_dlf_n > 24 ? 24 : g_dlf_n;
+
+      ps("DATALOG at the AP's last drop (frozen, drop at ms="); ph(g_dlf_ms, 8); ps(", same format):");
+      for (q = 0; q < mm; q++) {
+         USHORT *e = g_dlf[(g_dlf_n > 24 ? g_dlf_n + q : q) % 24];
+
+         ps(" "); ph(e[0], 4); ps("/"); ph(e[1], 4); ps("/"); ph(e[2], 4); ps("/"); ph(e[3], 3); ps("/"); ph(e[4], 4);
       }
       nl();
    }
