@@ -560,19 +560,37 @@ ULONG  g_join_ms, g_crash_after = 0xFFFFFFFFUL;   /* time of the last join compl
 int hw_ax200_reset(void)
 {
    ULONG t0 = dd_ms();
+   USHORT i;
 
    g_ax_restarts++;
    g_crash_after = 0xFFFFFFFFUL;
 
    while ((long)(dd_ms() - t0) < 40L)               /* let a deauthentication frame leave first                     */
       ;
-   g_hw_ready = 0;
-   iwl_mac_reset();
-   g_phy_on = 0;
-   iwl_stop_device();
-   if (iwl_start_hw() || ax200_unified(0) || ax200_runtime())
-      return -1;
-   return 0;
+   for (i = 0; i < 3; i++) {                        /* the firmware sometimes dies again while it starts (UMAC 0xA3): try again */
+      g_hw_failed = 0;
+      g_hw_ready = 0;
+      iwl_mac_reset();
+      g_phy_on = 0;
+      iwl_stop_device();
+      if (!iwl_start_hw() && !ax200_unified(0) && !ax200_runtime()) {
+         g_hw_failed = 0;
+         return 0;
+      }
+   }
+   return -1;
+}
+
+/* The firmware crashed (SW_ERR) and nobody noticed yet: the station layer asks, and restarts the firmware (link up or not). */
+int hw_fw_dead(void)
+{
+   return g_cfg && g_cfg->family == IWL_FAM_22000 && g_hw_ready && g_fw_error;
+}
+
+void hw_recover(void)
+{
+   if (hw_fw_dead())
+      hw_ax200_reset();
 }
 
 int hw_up(void)

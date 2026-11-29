@@ -1256,10 +1256,11 @@ void sta_leave(void)
 /* Request path: notice that the AP is gone (deauthentication, disassociation, missed beacons). */
 void sta_poll(void)
 {
-   if ((g_link_lost || g_ap_dropped) && g_joined) {
+   if ((g_link_lost || g_ap_dropped || hw_fw_dead()) && g_joined) {
       tstr("[link lost]"); tnl();
       sta_leave();
-   }
+   } else
+      hw_recover();
    g_link_lost = 0;
    g_ap_dropped = 0;
 }

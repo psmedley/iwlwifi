@@ -44,6 +44,8 @@ int    hw_chan_vht80(UCHAR ch);                /* 1 = 80 MHz (VHT) is allowed on
 int    hw_chan_ht40(UCHAR ch);                 /* 1 = 40 MHz is allowed on this primary channel (regulatory) */
 int    hw_join_prepare(struct net_s *n);        /* go to the AP's channel, firmware objects for the AP       */
 int    hw_join_complete(void);                  /* associated: AID, rates, HT from the sta state (g_j*)      */
+int    hw_fw_dead(void);                         /* the firmware crashed and has not been restarted yet          */
+void   hw_recover(void);                         /* restart a crashed firmware                                   */
 void   hw_leave(void);                          /* undo hw_join_prepare / hw_join_complete                   */
 int    hw_mgmt_tx(UCHAR FAR *frame, USHORT len);   /* a complete management frame; 0 = queued                */
 /* Receive aggregation (block-ack sessions): tell the firmware to acknowledge A-MPDUs of this TID, starting at
