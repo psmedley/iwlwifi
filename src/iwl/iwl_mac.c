@@ -1007,10 +1007,17 @@ static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT 
    return iwl_txq_kick(qi, idx, cmdlen, plen, (USHORT)(len + (protect ? 8 : 0)), txa_bell_ok(qi));
 }
 
+ULONG  g_mtx_ms[8];                              /* the last 8 management frames sent: frame control byte and time (status text MGMTTX) */
+UCHAR  g_mtx_fc[8];
+USHORT g_mtx_n;
+
 int hw_mgmt_tx(UCHAR FAR *f, USHORT len)
 {
    if (len < 24 || !g_hw_ready)
       return -1;
+   g_mtx_fc[g_mtx_n & 7] = f[0];
+   g_mtx_ms[g_mtx_n & 7] = dd_ms();
+   g_mtx_n++;
    return tx_frame(f, 24, f + 24, (USHORT)(len - 24), 0, 1);
 }
 

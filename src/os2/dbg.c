@@ -329,6 +329,20 @@ static void build_status(void)
       extern USHORT g_dlog_rs[8], g_dlog_n;
       USHORT k, m = g_dlog_n > 8 ? 8 : g_dlog_n;
 
+      {
+         extern ULONG g_mtx_ms[8];
+         extern UCHAR g_mtx_fc[8];
+         extern USHORT g_mtx_n;
+         USHORT q, mm = g_mtx_n > 8 ? 8 : g_mtx_n;
+
+         ps("MGMTTX n="); ph(g_mtx_n, 4); ps(" fc/ms (oldest first; B0 auth, 00 assoc req, C0 deauth, A0 disassoc, D0 action):");
+         for (q = 0; q < mm; q++) {
+            USHORT j = (USHORT)((g_mtx_n > 8 ? g_mtx_n + q : q) & 7);
+
+            ps(" "); ph(g_mtx_fc[j], 2); ps("/"); ph(g_mtx_ms[j], 8);
+         }
+         nl();
+      }
       ps("DEAUTHLOG n="); ph(g_dlog_n, 4); ps(" fc/reason/ms (oldest first), now="); ph(dd_ms(), 8); ps(" lastjoin="); ph(g_join_ms, 8); ps(":");
       for (k = 0; k < m; k++) {
          USHORT j = (USHORT)((g_dlog_n > 8 ? g_dlog_n + k : k) & 7);
