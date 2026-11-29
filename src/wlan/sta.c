@@ -32,6 +32,7 @@ UCHAR  g_forcech, g_maxw = 2, g_maxnss = 2;      /* MAXWIDTH: 0 = 20, 1 = 40, 2 
 USHORT g_link_lost;
 net_t *g_jnet;
 USHORT g_rx_mgmt[16];
+USHORT g_rx_retry, g_rx_big, g_rx_more, g_rx_pm;      /* received data frames: retry bit, longer than 1000 bytes, more-data bit, power-management bit */
 USHORT g_rx_8023, g_tx_8023;
 USHORT g_rx_eapol, g_rx_ndis, g_rx_nobuf, g_rx_data, g_rx_drop[8], g_tx_data, g_tx_busy;
 
@@ -904,6 +905,10 @@ void sta_rx_frame(UCHAR FAR *f, USHORT len, UCHAR chan, short rssi, USHORT rxfla
    if (type != 2)
       return;
    g_rx_data++;
+   if (fc1 & 0x08) g_rx_retry++;
+   if (fc1 & 0x20) g_rx_more++;
+   if (fc1 & 0x10) g_rx_pm++;
+   if (len > 1000) g_rx_big++;
    if (!g_joined || (fc1 & 0x03) != 0x02 || !mac_eq(f + 10, (UCHAR FAR *)g_jbssid)) {
       g_rx_drop[0]++;                                  /* not From-DS from our AP                           */
       return;
