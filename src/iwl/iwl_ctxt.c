@@ -69,6 +69,12 @@ void iwl22_rx_init(void)
       put32(d + i * 8, iwl_rxbuf_phys(i) | (ULONG)(i + 1));
       put32(d + i * 8 + 4, 0UL);
    }
+   for (i = 0; i < g_mq_nbuf; i++) {                       /* buffers the crashed firmware had filled still hold its packets: they would be read as new ones (stale 0203 / 0C00 answers) */
+      USHORT sel = scr_map(SCR_C, iwl_rxbuf_phys(i), 4096);
+
+      if (sel)
+         fmemset((UCHAR FAR *)MAKEP(sel, 0), 0, 4096);
+   }
    g_mq_wr = g_mq_nbuf;
    g_mq_wra = 0;
    g_mq_bufs = g_mq_nbuf;
