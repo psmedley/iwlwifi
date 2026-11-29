@@ -591,10 +591,8 @@ int hw_up(void)
    step(2);
    if (iwl_fw_parse())
       return fail("the firmware file is not usable", g_fwblob.len);
-   if (g_cmdver[CV_TLC] >= 4) {                    /* firmware 77: no LQ_CMD (the firmware's rate scaling is mandatory); RX block ack needs the BAID commands, not done yet */
+   if (g_cmdver[CV_TLC] >= 4)                      /* firmware 77: no LQ_CMD (the firmware's rate scaling is mandatory); RX block ack still goes through ADD_STA (this firmware lacks the BAID_ML capability) */
       g_ax_tlc = 1;
-      g_ax_ba = 0;
-   }
    step(3);
    pci_enable();
    pci_cfg_wr32(0x40, pci_cfg_rd32(0x40) & ~0x0000FF00UL);   /* RETRY_TIMEOUT 0 (all iwlwifi drivers do this) */
