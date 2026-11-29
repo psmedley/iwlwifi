@@ -175,7 +175,7 @@ int iwl_fw_parse(void)
          break;
       case 48:                                    /* CMD_VERSIONS: cmd, group, cmd_ver, notif_ver (4 bytes each) */
          {
-            static const UCHAR want[CV_N - 1][2] = { {1,0x08}, {1,0x0C}, {1,0x0D}, {1,0x1C}, {5,0x17}, {5,0x0F}, {5,0x08}, {5,0x18}, {3,0x05} };
+            static const UCHAR want[CV_N - 1][2] = { {1,0x08}, {1,0x0C}, {1,0x0D}, {1,0x1C}, {5,0x17}, {5,0x0F}, {5,0x08}, {5,0x18}, {3,0x05}, {5,0x16} };
             ULONG o;
             USHORT k;
 

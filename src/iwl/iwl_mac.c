@@ -781,6 +781,20 @@ static int ba_cmd(UCHAR tid, USHORT ssn, USHORT win, USHORT start)
 
    if (!g_sta_on || !g_assoc_on)
       return -1;
+   if (g_cmdver[CV_BAID]) {                        /* firmware 77: RX_BAID_ALLOCATION_CONFIG_CMD (DATA_PATH_GROUP 0x16): action (ADD 0, REMOVE 2), sta mask, tid, ssn, window */
+      static UCHAR bc[16];
+
+      fmemset((UCHAR FAR *)bc, 0, sizeof(bc));
+      put32((UCHAR FAR *)bc, start ? 0UL : 2UL);
+      put32((UCHAR FAR *)bc + 4, 1UL << STATION_ID);
+      if (start) {
+         bc[8] = tid;
+         put16((UCHAR FAR *)bc + 12, ssn);
+         put16((UCHAR FAR *)bc + 14, win);
+      } else
+         put32((UCHAR FAR *)bc + 8, (ULONG)tid);   /* REMOVE (v2): sta mask, tid (32 bits)                    */
+      return iwl_cmd_async(WIDE_ID(DATA_PATH_GROUP, 0x16), (UCHAR FAR *)bc, 16);
+   }
    fmemset((UCHAR FAR *)&c, 0, sizeof(c));
    c.sta_id = STATION_ID;
    c.mac_id_n_color = ID_AND_COLOR(0, 0);

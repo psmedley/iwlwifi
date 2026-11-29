@@ -357,8 +357,9 @@ extern fwinfo_t g_fw;
 #define CV_RLC      6                           /* DATA_PATH_GROUP 0x08 RLC_CONFIG_CMD                   */
 #define CV_SEC      7                           /* DATA_PATH_GROUP 0x18 SEC_KEY_CMD                      */
 #define CV_PROT     8                           /* MAC_CONF_GROUP (3) 0x05 SESSION_PROTECTION_CMD        */
-#define CV_TXN      9                           /* notification version of TX_CMD (7 and up: rate_n_flags version 2) */
-#define CV_N        10
+#define CV_BAID     9                           /* DATA_PATH_GROUP 0x16 RX_BAID_ALLOCATION_CONFIG_CMD (firmware 77: receive block ack) */
+#define CV_TXN      10                          /* notification version of TX_CMD (7 and up: rate_n_flags version 2) */
+#define CV_N        11
 extern UCHAR g_cmdver[CV_N];
 #define FW_API(b)   ((g_fw.api[(b) >> 3] >> ((b) & 7)) & 1)
 #define FW_CAPA(b)  ((g_fw.capa[(b) >> 3] >> ((b) & 7)) & 1)

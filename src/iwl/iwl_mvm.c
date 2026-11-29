@@ -591,7 +591,7 @@ int hw_up(void)
    step(2);
    if (iwl_fw_parse())
       return fail("the firmware file is not usable", g_fwblob.len);
-   if (g_cmdver[CV_TLC] >= 4)                      /* firmware 77: no LQ_CMD (the firmware's rate scaling is mandatory); RX block ack still goes through ADD_STA (this firmware lacks the BAID_ML capability) */
+   if (g_cmdver[CV_TLC] >= 4)                      /* firmware 77: no LQ_CMD (the firmware's rate scaling is mandatory); RX block ack uses RX_BAID_ALLOCATION_CONFIG_CMD (capability BAID_ML = 63 is set; ADD_STA with a BA tid made firmware 77 assert) */
       g_ax_tlc = 1;
    step(3);
    pci_enable();
@@ -789,7 +789,7 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
       extern ULONG g_crash_after;
 
       ps("AX200 tlc="); ph(g_ax_tlc, 1); ps(" banotifs="); ph(g_ba22_n, 4); ps(" restarts="); ph(g_ax_restarts, 4); ps(" crash_after_join_ms="); ph(g_crash_after, 8); nl();
-      ps("CMDVER phy,scancfg,scan,tx,scd,tlc,rlc,sec,prot,txnotif="); for (k = 0; k < CV_N; k++) ph(g_cmdver[k], 2); nl();
+      ps("CMDVER phy,scancfg,scan,tx,scd,tlc,rlc,sec,prot,baid,txnotif="); for (k = 0; k < CV_N; k++) ph(g_cmdver[k], 2); nl();
       ps("LASTBA "); for (k = 0; k < 48; k++) ph(g_ba_dump[k], 2); nl();
       ps("LASTTXR "); for (k = 0; k < 48; k++) ph(g_txr_dump[k], 2); nl();
 
