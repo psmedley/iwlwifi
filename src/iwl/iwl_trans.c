@@ -190,13 +190,17 @@ typedef struct {
    USHORT wp;                                  /* gen2: the write pointer the device sees: free running modulo 256, the ring slot is wp & (size - 1) (Linux iwl_txq_inc_wrap) */
    DMA    tfd;                                  /* 256 TFDs of 128 bytes, 256-byte aligned                */
    DMA    buf;                                  /* slots (command queue, the BE data queue)              */
+   DMA    buf2;                                 /* the AX200's slots 32..63 (a DMA block is limited to 64 KB) */
    USHORT nslot, slotsz;
-   UCHAR  busy[TX_SLOTS];                       /* data queue: slot awaits its TX response               */
-   USHORT stamp[TX_SLOTS];                      /* gen2: when the frame was queued (ms, low 16 bits), for the safety release of a leaked slot */
+   UCHAR  busy[TX_SLOTS_MAX];                       /* data queue: slot awaits its TX response               */
+   USHORT stamp[TX_SLOTS_MAX];                      /* gen2: when the frame was queued (ms, low 16 bits), for the safety release of a leaked slot */
    UCHAR  ok;                                   /* the ring exists (the aggregation queue is optional)    */
 } txq_t;
 
+USHORT g_txs = 32;
 static txq_t  g_txq[NTXQ];
+#define SLOT_PHYS(q, s) ((((s) & 32) ? (q)->buf2.phys : (q)->buf.phys) + (ULONG)(((s) & 31) * TX_SLOT_SZ))
+#define SLOT_PTR(q, s)  ((((s) & 32) ? DPTR((q)->buf2) : DPTR((q)->buf)) + ((s) & 31) * TX_SLOT_SZ)
 static DMA    g_kw, g_sched, g_rbd, g_rbstat, g_bigcmd, g_respbuf, g_fwdma;
 USHORT g_cfg_mqbufs = 256;                      /* PROTOCOL.INI MQBUFS = 64 | 128 | 256                                           */
 USHORT g_mq_nbuf = RX_NBUF;                     /* receive buffers posted on the multi-queue families (what the memory allowed) */
@@ -272,12 +276,16 @@ int iwl_trans_alloc(void)
       return -3;
    g_txq[2].nslot = TX_SLOTS;
    g_txq[2].slotsz = TX_SLOT_SZ;
-   if (dma_get_al(TX_SLOTS * TX_SLOT_SZ, 64, &g_txq[2].buf))
+   if (dma_get_al(32 * TX_SLOT_SZ, 64, &g_txq[2].buf))
       return -4;
+   g_txs = 32;
+   if (g_cfg->family == IWL_FAM_22000 && dma_get_al(32 * TX_SLOT_SZ, 64, &g_txq[2].buf2) == 0)
+      g_txs = 64;                                 /* the AX200: 64 frames in flight (two blocks of 32 slots) */
+   g_txq[2].nslot = TX_SLOTS;
    if (dqa && g_cfg->family != IWL_FAM_22000 &&     /* the aggregation queue: a ring and its own slots; without memory the driver simply does not aggregate */
        dma_get_al(TFD_QUEUE_SIZE_MAX * TFD_SIZE, 256, &g_txq[QI_AGG].tfd) == 0) {
-      if (dma_get_al(TX_SLOTS * TX_SLOT_SZ, 64, &g_txq[QI_AGG].buf) == 0) {
-         g_txq[QI_AGG].nslot = TX_SLOTS;
+      if (dma_get_al(32 * TX_SLOT_SZ, 64, &g_txq[QI_AGG].buf) == 0) {
+         g_txq[QI_AGG].nslot = 32;
          g_txq[QI_AGG].slotsz = TX_SLOT_SZ;
          g_txq[QI_AGG].ok = 1;
       }
@@ -1063,7 +1071,7 @@ int iwl22_dataq_create(USHORT sta)
    txq_t *q = &g_txq[QI_BE];
    USHORT qid;
 
-   if (iwl22_txq_alloc((UCHAR)sta, 0, 32, &qid))   /* TID 0: the best-effort FIFO (TID 15 maps to the small management FIFO on this API: a 1.5 KB frame crashed the firmware) */
+   if (iwl22_txq_alloc((UCHAR)sta, 0, g_txs, &qid))   /* TID 0: the best-effort FIFO (TID 15 maps to the small management FIFO on this API: a 1.5 KB frame crashed the firmware) */
       return -1;
    q->qid = qid;
    q->cur = q->tail = q->queued = q->wp = 0;
@@ -1341,7 +1349,7 @@ UCHAR FAR *iwl_txq_slot(USHORT qi, USHORT *idx, ULONG *phys)
    txq_t *q = &g_txq[qi];
    USHORT s;
 
-   if (g_cfg->family == IWL_FAM_22000 && q->queued >= 24) {   /* a slot whose release never came (aggregated frames): free it after a quarter of a second */
+   if (g_cfg->family == IWL_FAM_22000 && q->queued >= TX_SLOTS - 8) {   /* a slot whose release never came (aggregated frames): free it after a quarter of a second */
       USHORT now = (USHORT)dd_ms();
 
       while (q->queued && q->busy[q->tail & (TX_SLOTS - 1)] && (USHORT)(now - q->stamp[q->tail & (TX_SLOTS - 1)]) > 250) {
@@ -1356,8 +1364,8 @@ UCHAR FAR *iwl_txq_slot(USHORT qi, USHORT *idx, ULONG *phys)
    if (q->busy[s])
       return 0;
    *idx = q->cur;
-   *phys = q->buf.phys + (ULONG)(s * TX_SLOT_SZ);
-   return DPTR(q->buf) + s * TX_SLOT_SZ;
+   *phys = SLOT_PHYS(q, s);
+   return SLOT_PTR(q, s);
 }
 
 /* cmdlen: header + tx command + 802.11 header + pad (TB0 16 bytes, TB1 the rest), paylen at offset 256 (TB2);
@@ -1367,7 +1375,7 @@ int iwl_txq_kick(USHORT qi, USHORT idx, USHORT cmdlen, USHORT paylen, USHORT tot
 {
    txq_t *q = &g_txq[qi];
    USHORT s = (USHORT)(idx & (TX_SLOTS - 1));
-   ULONG  ph = q->buf.phys + (ULONG)(s * TX_SLOT_SZ);
+   ULONG  ph = SLOT_PHYS(q, s);
    static ULONG  a[3];
    static USHORT n[3];
 

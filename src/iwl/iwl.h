@@ -246,7 +246,9 @@ extern char *g_devname;
 
 #define DQ_N                    g_dq_n          /* AX200: entries of the data queue's ring (128, 64 or 32 as memory allows; the 32 buffers are reused: TX_SLOTS divides it) */
 extern USHORT g_dq_n;
-#define TX_SLOTS                32              /* data frames in flight (a divisor of the 256-entry ring)   */
+#define TX_SLOTS_MAX            64              /* the most data frames in flight (arrays)                                       */
+#define TX_SLOTS                g_txs           /* data frames in flight: 32, and 64 on the AX200 (a divisor of the 256-entry ring)  */
+extern USHORT g_txs;
 #define TX_SLOT_SZ              1792U           /* command (<= 256 bytes) + CCMP header + 1514-byte frame      */
 #define QI_BE                   2               /* index in the driver's queue table: the BE data queue    */
 #define QI_AGG                  6               /* ... and the aggregation queue of TID 0                  */
