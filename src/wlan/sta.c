@@ -1227,6 +1227,8 @@ int sta_join(UCHAR FAR *want_bssid, USHORT any)
    g_open_net = g_want_open;
    g_ptk_on = 0;
    g_authorized = 0;
+   g_link_lost = 0;                                        /* a deauthentication seen during the join (the AP's old state) is history */
+   g_ap_dropped = 0;
    g_joined = 1;
    g_joining = 0;
    if (g_want_open)
