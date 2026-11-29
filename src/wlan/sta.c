@@ -18,7 +18,9 @@ USHORT g_joined, g_authorized, g_ptk_on, g_open_net;
 UCHAR  g_jbssid[6], g_jssid[32], g_jslen, g_jch;
 USHORT g_jfail;
 USHORT g_lost_reason = 0xFFFF;
-ULONG  g_lost_ms;
+ULONG  g_lost_ms, g_dlog_ms[8];
+UCHAR  g_dlog_fc[8];
+USHORT g_dlog_rs[8], g_dlog_n;
 UCHAR  g_lost_fc;
 UCHAR  g_jreq[200], g_jres[160];
 USHORT g_jreqlen, g_jreslen, g_jcaps, g_jaid, g_jbcn, g_jdtim;
@@ -746,6 +748,10 @@ static void sta_mgmt_rx(UCHAR FAR *f, USHORT len)
    } else if (fc0 == 0xC0 || fc0 == 0xA0) {              /* deauthentication / disassociation                 */
       g_lost_fc = fc0;
       g_lost_ms = dd_ms();
+      g_dlog_ms[g_dlog_n & 7] = g_lost_ms;
+      g_dlog_fc[g_dlog_n & 7] = fc0;
+      g_dlog_rs[g_dlog_n & 7] = (USHORT)(len >= 26 ? get16(f + 24) : 0xFFFF);
+      g_dlog_n++;
       g_lost_reason = (USHORT)(len >= 26 ? get16(f + 24) : 0xFFFF);   /* the AP's reason code (status text LOST) */
       g_link_lost = 1;
    } else if (fc0 == 0xD0 && len >= 26 && g_joined) {    /* action                                            */
