@@ -276,6 +276,7 @@ int iwl_trans_alloc(void)
       g_txq[QI_AGG].nslot = TX_SLOTS;             /* the AX200's aggregation queue: its slots now, the queue itself when the AP accepts a block ack */
       g_txq[QI_AGG].slotsz = TX_SLOT_SZ;
       g_txq[QI_AGG].qid = 0xFFFF;
+      g_txq[QI_AGG].ok = 1;                       /* (the loop above stops below QI_AGG) */
    }
    if (dqa && g_cfg->family != IWL_FAM_22000 &&     /* the aggregation queue: a ring and its own slots; without memory the driver simply does not aggregate */
        dma_get_al(TFD_QUEUE_SIZE_MAX * TFD_SIZE, 256, &g_txq[QI_AGG].tfd) == 0) {
