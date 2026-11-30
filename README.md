@@ -16,6 +16,7 @@ NASM; no IBM DDK is needed.
 > | Adapter | PCI id | Firmware (`bin/firmware/`) | State | Best result so far |
 > |---|---|---|---|---|
 > | Intel Wireless-AC 8260 | `8086:24F3` | `iwlwifi-8000C-36.ucode` | working | 10.5-11 MB/s down, 10.7 MB/s up (5 GHz HT40) |
+> | Intel Wireless-AC 8265 / 8275 | `8086:24FD` | `iwlwifi-8265-36.ucode` | working (one tester's report, 2.4 GHz HT20: join, WPA2-PSK, transmit aggregation active) | no speeds reported yet |
 > | Intel Wireless-AC 9560 (CNVi) | `8086:A370`, subsystem `4030` | `iwlwifi-9000-pu-b0-jf-b0-46.ucode` | working, experimental | **15.4 MB/s down, 14.4 MB/s up** (5 GHz, 80 MHz VHT) |
 > | Intel Wi-Fi 6 AX200 / Killer AX1650 | `8086:2723` | `iwlwifi-cc-a0-77.ucode` (or `-50`) | working, experimental (scan, join, WPA2-PSK, DHCP, ping, downloads); firmware 77 recommended | 9.5 MB/s down (5 GHz VHT80, 2 streams, receive block ack), 300 MB without a reconnect; see docs/TESTING.md |
 > | Intel Wireless 7265 / 3165 | `8086:095A`, `095B`, `3165`, `3166` | `iwlwifi-7265D-29.ucode` (D step), `iwlwifi-7265-17.ucode` | written, not yet tried on hardware | - |
