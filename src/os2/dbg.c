@@ -331,20 +331,6 @@ static void build_status(void)
       extern USHORT g_dlog_rs[8], g_dlog_n;
       USHORT k, m = g_dlog_n > 8 ? 8 : g_dlog_n;
 
-      {
-         extern ULONG g_mtx_ms[8];
-         extern UCHAR g_mtx_fc[8];
-         extern USHORT g_mtx_n;
-         USHORT q, mm = g_mtx_n > 8 ? 8 : g_mtx_n;
-
-         ps("MGMTTX n="); ph(g_mtx_n, 4); ps(" fc/ms (oldest first; B0 auth, 00 assoc req, C0 deauth, A0 disassoc, D0 action):");
-         for (q = 0; q < mm; q++) {
-            USHORT j = (USHORT)((g_mtx_n > 8 ? g_mtx_n + q : q) & 7);
-
-            ps(" "); ph(g_mtx_fc[j], 2); ps("/"); ph(g_mtx_ms[j], 8);
-         }
-         nl();
-      }
       ps("DEAUTHLOG n="); ph(g_dlog_n, 4); ps(" fc/reason/ms (oldest first), now="); ph(dd_ms(), 8); ps(" lastjoin="); ph(g_join_ms, 8); ps(":");
       for (k = 0; k < m; k++) {
          USHORT j = (USHORT)((g_dlog_n > 8 ? g_dlog_n + k : k) & 7);
@@ -363,57 +349,6 @@ static void build_status(void)
    ps("DATA rx="); ph(g_rx_data, 4); ps(" ndis="); ph(g_rx_ndis, 4); ps(" eapol="); ph(g_rx_eapol, 4);
    ps(" nobuf="); ph(g_rx_nobuf, 4); ps(" drop="); for (i = 0; i < 8; i++) { ph(g_rx_drop[i], 4); ps(i < 7 ? "," : ""); }
    ps(" 8023 rx="); ph(g_rx_8023, 4); ps(" 8023 tx="); ph(g_tx_8023, 4); ps(" tx="); ph(g_tx_data, 4); ps(" txbusy="); ph(g_tx_busy, 4); ps(" EAPOLQ="); ph(sta_eapol_count(), 2); nl();
-   {
-      extern USHORT g_rx_retry, g_rx_big, g_rx_more, g_rx_pm;
-
-      ps("RXFLAGS data frames: retry="); ph(g_rx_retry, 4); ps(" big(>1000 bytes)="); ph(g_rx_big, 4); ps(" moredata="); ph(g_rx_more, 4); ps(" pm="); ph(g_rx_pm, 4); nl();
-   }
-   {
-      extern USHORT g_dlg[24][5], g_dlg_n;
-      USHORT q, mm = g_dlg_n > 24 ? 24 : g_dlg_n;
-
-      ps("DATALOG n="); ph(g_dlg_n, 4); ps(" now16="); ph((USHORT)dd_ms(), 4); ps(" ms16/dir(1 rx)+ip proto/ethertype/len/udp port or tcp flags (oldest first):");
-      for (q = 0; q < mm; q++) {
-         USHORT *e = g_dlg[(g_dlg_n > 24 ? g_dlg_n + q : q) % 24];
-
-         ps(" "); ph(e[0], 4); ps("/"); ph(e[1], 4); ps("/"); ph(e[2], 4); ps("/"); ph(e[3], 3); ps("/"); ph(e[4], 4);
-      }
-      nl();
-   }
-   {
-      extern USHORT g_dlf[24][5], g_dlf_n;
-      extern ULONG g_dlf_ms;
-      USHORT q, mm = g_dlf_n > 24 ? 24 : g_dlf_n;
-
-      ps("DATALOG at the AP's last drop (frozen, drop at ms="); ph(g_dlf_ms, 8); ps(", same format):");
-      for (q = 0; q < mm; q++) {
-         USHORT *e = g_dlf[(g_dlf_n > 24 ? g_dlf_n + q : q) % 24];
-
-         ps(" "); ph(e[0], 4); ps("/"); ph(e[1], 4); ps("/"); ph(e[2], 4); ps("/"); ph(e[3], 3); ps("/"); ph(e[4], 4);
-      }
-      nl();
-   }
-   {
-      extern USHORT g_evf[32][3], g_evf_n;
-      extern ULONG g_evf_ms;
-      USHORT q, mm = g_evf_n > 32 ? 32 : g_evf_n;
-
-      ps("EVLOG at the firmware's last first error (ms="); ph(g_evf_ms, 8); ps(") ms16/type(0 cmd, 1 rx, 2 tx frame length)/code:");
-      for (q = 0; q < mm; q++) {
-         USHORT *e = g_evf[(g_evf_n > 32 ? g_evf_n + q : q) & 31];
-
-         ps(" "); ph(e[0], 4); ps("/"); ph(e[1], 1); ps("/"); ph(e[2], 4);
-      }
-      nl();
-   }
-   {
-      extern USHORT dma_nchunks(void), dma_chunk_free(USHORT c), g_txs;
-      USHORT q;
-
-      ps("DMAPOOL chunks="); ph(dma_nchunks(), 2); ps(" txslots="); ph(g_txs, 2); ps(" free bytes per chunk:");
-      for (q = 0; q < dma_nchunks(); q++) { ps(" "); ph(dma_chunk_free(q), 4); }
-      nl();
-   }
    ps("NDIS reg="); ph(ndis_state(8), 1); ps(" status="); ph(ndis_state(0), 4); ps(" filter="); ph(ndis_state(1), 4);
    ps(" rxbufs="); ph(ndis_state(6), 2); ps(" txbuf="); ph(ndis_state(7), 1); ps(" tx="); ph(ndis_state(2), 4);
    ps(" txhw="); ph(ndis_state(3), 4); ps(" rx="); ph(ndis_state(4), 4); ps(" nobuf="); ph(ndis_state(5), 4); nl();

@@ -165,17 +165,6 @@ static USHORT g_auxq, g_dataq;
 void   iwl_cmd_answer(USHORT code, UCHAR idx, UCHAR flags, UCHAR FAR *p, USHORT len);                  /* DQA: aux 1, data 5..8; legacy: aux 15, data 0..3       */
 extern ULONG g_join_ms, g_crash_after;
 USHORT g_hw_err, g_svc_runs, g_rx_pkts, g_rx_bad, g_last_code, g_cmd_to;
-USHORT g_ev[32][3], g_ev_n, g_evf[32][3], g_evf_n;   /* the last 32 events in time order (command sent 0, packet received 1, frame queued 2) and a copy taken at the first firmware error */
-ULONG  g_evf_ms;
-static void ev(USHORT type, USHORT code)
-{
-   USHORT *e = g_ev[g_ev_n & 31];
-
-   e[0] = (USHORT)dd_ms();
-   e[1] = type;
-   e[2] = code;
-   g_ev_n++;
-}
 USHORT g_rxlog[32][2], g_rxlog_n;               /* the last 32 received packets: code, length (status text RXLOG) */
 ULONG  g_rx_lnf;                                /* len_n_flags of the packet being handled                  */
 
@@ -441,7 +430,6 @@ static void rx_buffer(USHORT i)
          break;
       g_rx_pkts++;
       g_last_code = code;
-      ev(1, code);
       g_rxlog[g_rxlog_n & 31][0] = code;
       g_rxlog[g_rxlog_n & 31][1] = plen;
       g_rxlog_n++;
@@ -517,11 +505,6 @@ static void service_once(void)
       if (r1 & CSR_INT_BIT_FH_TX) g_int_fhtx++;
       if (!(r1 & (CSR_INT_BIT_ALIVE | CSR_INT_BIT_FH_RX | CSR_INT_BIT_FH_TX))) g_int_other++;
       if (r1 & CSR_INT_BIT_SW_ERR) {
-         if (!g_fw_error) {                        /* freeze the event log at the first error */
-            fmemcpy((UCHAR FAR *)g_evf, (UCHAR FAR *)g_ev, sizeof(g_ev));
-            g_evf_n = g_ev_n;
-            g_evf_ms = dd_ms();
-         }
          g_fw_error++;
          if (g_crash_after == 0xFFFFFFFFUL && g_join_ms)
             g_crash_after = dd_ms() - g_join_ms;
@@ -1209,7 +1192,6 @@ static int cmd_queue(USHORT id, UCHAR FAR *d0, USHORT l0, UCHAR FAR *d1, USHORT 
    static ULONG  a[1];
    static USHORT n[1];
 
-   ev(0, id);
    if (!g_trans_on)
       return -1;
    if (pay > MAX_CMD_PAYLOAD_SIZE)
@@ -1379,7 +1361,6 @@ int iwl_txq_kick(USHORT qi, USHORT idx, USHORT cmdlen, USHORT paylen, USHORT tot
    static ULONG  a[3];
    static USHORT n[3];
 
-   ev(2, totlen);
    if (g_cfg->family == IWL_FAM_22000) {          /* gen2: TFH ring of 32, doorbell with the queue id in bits 16 and up */
       iwl22_data_tfd(idx, ph, cmdlen, paylen, totlen);
       q->busy[s] = 1;

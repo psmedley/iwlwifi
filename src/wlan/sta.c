@@ -20,8 +20,6 @@ USHORT g_jfail;
 USHORT g_lost_reason = 0xFFFF;
 ULONG  g_lost_ms, g_dlog_ms[8];
 UCHAR  g_dlog_fc[8];
-extern USHORT g_dlg[24][5], g_dlg_n, g_dlf[24][5], g_dlf_n;
-extern ULONG g_dlf_ms;
 USHORT g_dlog_rs[8], g_dlog_n;
 UCHAR  g_lost_fc;
 UCHAR  g_jreq[200], g_jres[160];
@@ -34,7 +32,6 @@ UCHAR  g_forcech, g_maxw = 2, g_maxnss = 2;      /* MAXWIDTH: 0 = 20, 1 = 40, 2 
 USHORT g_link_lost, g_ap_dropped;               /* g_ap_dropped: the AP sent a deauthentication / disassociation (a beacon must not clear it) */
 net_t *g_jnet;
 USHORT g_rx_mgmt[16];
-USHORT g_rx_retry, g_rx_big, g_rx_more, g_rx_pm;      /* received data frames: retry bit, longer than 1000 bytes, more-data bit, power-management bit */
 USHORT g_rx_8023, g_tx_8023;
 USHORT g_rx_eapol, g_rx_ndis, g_rx_nobuf, g_rx_data, g_rx_drop[8], g_tx_data, g_tx_busy;
 
@@ -758,11 +755,6 @@ static void sta_mgmt_rx(UCHAR FAR *f, USHORT len)
       g_lost_reason = (USHORT)(len >= 26 ? get16(f + 24) : 0xFFFF);   /* the AP's reason code (status text LOST) */
       g_link_lost = 1;
       if (g_joined && mac_eq(f + 10, (UCHAR FAR *)g_jbssid)) {
-         if (!g_ap_dropped) {                              /* the first frame of a drop: freeze the data log      */
-            fmemcpy((UCHAR FAR *)g_dlf, (UCHAR FAR *)g_dlg, sizeof(g_dlg));
-            g_dlf_n = g_dlg_n;
-            g_dlf_ms = g_lost_ms;
-         }
          g_ap_dropped = 1;
       }
    } else if (fc0 == 0xD0 && len >= 26 && g_joined) {    /* action                                            */
@@ -860,37 +852,11 @@ USHORT sta_eapol_get(UCHAR FAR *dst, USHORT max)
    return n;
 }
 
-/* The last 24 Ethernet frames that crossed the driver (status text DATALOG): time (low 16 bits of ms), direction, type, IP protocol, length, UDP port / TCP flags. */
-USHORT g_dlg[24][5], g_dlg_n, g_dlf[24][5], g_dlf_n;      /* g_dlf: a copy taken when the AP dropped us */
-ULONG  g_dlf_ms;
-
-static void data_log(UCHAR dir, UCHAR FAR *eth, USHORT len)
-{
-   USHORT *e = g_dlg[g_dlg_n % 24];
-   UCHAR  pr = 0;
-   USHORT x = 0;
-
-   if (eth[12] == 0x08 && eth[13] == 0x00 && len >= 38) {
-      pr = eth[23];
-      if (pr == 17)
-         x = (USHORT)((eth[36] << 8) | eth[37]);          /* UDP destination port                                */
-      else if (pr == 6 && len >= 48)
-         x = eth[47];                                      /* TCP flags                                           */
-   }
-   e[0] = (USHORT)dd_ms();
-   e[1] = (USHORT)((dir << 8) | pr);
-   e[2] = (USHORT)((eth[12] << 8) | eth[13]);
-   e[3] = len;
-   e[4] = x;
-   g_dlg_n++;
-}
-
 static void rx_eth(UCHAR FAR *eth, USHORT len)
 {
    static USHORT h;                                    /* address passed on: static (SS != DS)               */
    UCHAR FAR *d;
 
-   data_log(1, eth, len);
    if (eth[12] == 0x88 && eth[13] == 0x8E) {           /* EAPOL: to the supplicant, never to the stack      */
       g_rx_eapol++;
       if (g_eqn >= EQ_N || len > EQ_SZ) {
@@ -941,10 +907,6 @@ void sta_rx_frame(UCHAR FAR *f, USHORT len, UCHAR chan, short rssi, USHORT rxfla
    if (type != 2)
       return;
    g_rx_data++;
-   if (fc1 & 0x08) g_rx_retry++;
-   if (fc1 & 0x20) g_rx_more++;
-   if (fc1 & 0x10) g_rx_pm++;
-   if (len > 1000) g_rx_big++;
    if (!g_joined || (fc1 & 0x03) != 0x02 || !mac_eq(f + 10, (UCHAR FAR *)g_jbssid)) {
       g_rx_drop[0]++;                                  /* not From-DS from our AP                           */
       return;
@@ -1011,7 +973,6 @@ static int tx_eth(UCHAR FAR *eth, USHORT len, USHORT flags)
 
    if (len < 14)
       return -1;
-   data_log(0, eth, len);
    fl = rt_irq_save();
    if (rt_lock_acquire(&g_txlk, (USHORT)(rt_cpu_id() + 1))) {
       rt_irq_restore(fl);                              /* re-entered on this CPU: busy                       */
