@@ -271,6 +271,12 @@ int iwl_trans_alloc(void)
    if (g_cfg->family == IWL_FAM_22000 && dma_get_al(32 * TX_SLOT_SZ, 64, &g_txq[2].buf2) == 0)
       g_txs = 64;                                 /* the AX200: 64 frames in flight (two blocks of 32 slots) */
    g_txq[2].nslot = TX_SLOTS;
+   if (g_cfg->family == IWL_FAM_22000 && g_cmdver[CV_SCD] && dma_get_al(32 * TX_SLOT_SZ, 64, &g_txq[QI_AGG].buf) == 0 &&
+       (g_txs == 32 || dma_get_al(32 * TX_SLOT_SZ, 64, &g_txq[QI_AGG].buf2) == 0)) {
+      g_txq[QI_AGG].nslot = TX_SLOTS;             /* the AX200's aggregation queue: its slots now, the queue itself when the AP accepts a block ack */
+      g_txq[QI_AGG].slotsz = TX_SLOT_SZ;
+      g_txq[QI_AGG].qid = 0xFFFF;
+   }
    if (dqa && g_cfg->family != IWL_FAM_22000 &&     /* the aggregation queue: a ring and its own slots; without memory the driver simply does not aggregate */
        dma_get_al(TFD_QUEUE_SIZE_MAX * TFD_SIZE, 256, &g_txq[QI_AGG].tfd) == 0) {
       if (dma_get_al(32 * TX_SLOT_SZ, 64, &g_txq[QI_AGG].buf) == 0) {
@@ -308,6 +314,8 @@ static void reset_rings(void)
       if (g_cfg->family != IWL_FAM_22000)          /* gen2: the rings are in iwl_gen2.c */
          fmemset(DPTR(g_txq[i].tfd), 0, TFD_QUEUE_SIZE_MAX * TFD_SIZE);
       g_txq[i].cur = g_txq[i].tail = g_txq[i].queued = g_txq[i].wp = 0;
+      if (i == QI_AGG && g_cfg->family == IWL_FAM_22000)
+         g_txq[i].qid = 0xFFFF;
       fmemset((UCHAR FAR *)g_txq[i].busy, 0, TX_SLOTS);
    }
    fmemset(DPTR(g_sched), 0, (USHORT)(IWL_MAX_QUEUES * TFD_QUEUE_BC_SIZE * 2));
@@ -1157,6 +1165,8 @@ void iwl_cmd_answer(USHORT code, UCHAR idx, UCHAR flags, UCHAR FAR *p, USHORT le
             clog(0x8018U, -13, get32(p));
          }
          txa_cfg_answer(idx, (get32(p) & 0xFFUL) == ADD_STA_SUCCESS);   /* the one that completes an aggregation setup */
+      } else if (code == WIDE_ID(DATA_PATH_GROUP, 0x17)) {
+         txa_scd_answer(idx, (UCHAR)((flags & CMD_FAILED_MSK) == 0), p, len);   /* the AX200's aggregation queue */
       } else if (flags & CMD_FAILED_MSK) {
          g_async_fail++;
          clog((USHORT)(0x8000U | code), -5, 0UL);
@@ -1362,7 +1372,7 @@ int iwl_txq_kick(USHORT qi, USHORT idx, USHORT cmdlen, USHORT paylen, USHORT tot
    static USHORT n[3];
 
    if (g_cfg->family == IWL_FAM_22000) {          /* gen2: TFH ring of 32, doorbell with the queue id in bits 16 and up */
-      iwl22_data_tfd(idx, ph, cmdlen, paylen, totlen);
+      iwl22_data_tfd((USHORT)(qi == QI_AGG), idx, ph, cmdlen, paylen, totlen);
       q->busy[s] = 1;
       q->stamp[s] = (USHORT)dd_ms();
       q->queued++;
@@ -1423,6 +1433,29 @@ void iwl_txq_reclaim_to(USHORT qi, USHORT idx)
 }
 
 USHORT iwl_txq_queued(USHORT qi)  { return g_txq[qi].queued; }
+/* The answer to the aggregation queue's SCD_QUEUE_CONFIG (queue_number, flags, write_pointer): the queue is usable from slot 0. */
+int iwl22_aggq_answer(UCHAR FAR *p, USHORT len)
+{
+   txq_t *q = &g_txq[QI_AGG];
+   USHORT w;
+
+   if (len < 6 || get16(p + 2) || !q->nslot)
+      return -1;
+   w = (USHORT)(get16(p + 4) & 0xFF);
+   q->qid = get16(p);
+   q->wp = w;
+   q->cur = q->tail = (USHORT)(w & (DQ_N - 1));
+   q->queued = 0;
+   fmemset((UCHAR FAR *)q->busy, 0, TX_SLOTS);
+   return 0;
+}
+
+void iwl22_aggq_reset(void)                     /* the firmware restarted: the queue is gone */
+{
+   g_txq[QI_AGG].qid = 0xFFFF;
+   g_txq[QI_AGG].cur = g_txq[QI_AGG].tail = g_txq[QI_AGG].queued = g_txq[QI_AGG].wp = 0;
+}
+
 USHORT iwl_txq_cur(USHORT qi)     { return g_txq[qi].cur; }
 USHORT iwl_txq_qid(USHORT qi)     { return g_txq[qi].qid; }
 int    iwl_txq_present(USHORT qi) { return g_txq[qi].ok && g_txq[qi].nslot; }

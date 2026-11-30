@@ -174,6 +174,8 @@ ULONG  g_q22_ring, g_q22_bc;
 static DMA g_dring, g_dbc;                      /* the data queue's descriptor ring (32 TFDs) and byte-count table */
 USHORT g_dq_n = 32;                             /* the ring size: 32 works; 128 made the firmware crash at the first wrap (entry 127 -> 0), see docs/TESTING.md */
 static USHORT g_dq_ok, g_dq_qid;
+static DMA g_aring, g_abc;                      /* the aggregation queue's ring and byte-count table (same size as the data queue's) */
+static USHORT g_aq_ok;
 
 int iwl22_txq_alloc(UCHAR sta_id, UCHAR tid, USHORT size, USHORT FAR *qid)
 {
@@ -230,6 +232,31 @@ int iwl22_txq_alloc(UCHAR sta_id, UCHAR tid, USHORT size, USHORT FAR *qid)
    return 0;
 }
 
+/* The aggregation queue of TID 0 (iwx_sta_tx_agg_start: the firmware runs the block-ack session, the host only adds a queue for the TID):
+ * SCD_QUEUE_CONFIG v3 ADD, asynchronous (the answer, with the queue number, arrives through the receive path). 0 = sent. */
+int iwl22_aggq_cfg(void)
+{
+   static UCHAR cfg[36];
+   USHORT size = g_dq_n;
+
+   if (!g_cmdver[CV_SCD])
+      return -1;
+   if (!g_aq_ok) {
+      if (dma_get_al((USHORT)(size * TFH_SIZE), 256, &g_aring) || dma_get_al(640, 64, &g_abc))
+         return -1;
+      g_aq_ok = 1;
+   }
+   fmemset(DPTR(g_aring), 0, (USHORT)(size * TFH_SIZE));
+   fmemset(DPTR(g_abc), 0, 640);
+   fmemset((UCHAR FAR *)cfg, 0, sizeof(cfg));
+   put32((UCHAR FAR *)cfg + 4, 1UL << STATION_ID);          /* sta_mask                                               */
+   cfg[8] = 0;                                               /* TID 0                                                  */
+   put32((UCHAR FAR *)cfg + 16, (ULONG)(size == 32 ? 2 : (size == 64 ? 3 : 4)));   /* log2(size) - 3 */
+   put64((UCHAR FAR *)cfg + 20, g_abc.phys);
+   put64((UCHAR FAR *)cfg + 28, g_aring.phys);
+   return iwl_cmd_async(WIDE_ID(DATA_PATH_GROUP, 0x17), (UCHAR FAR *)cfg, 36);
+}
+
 /* Remove the data queue again (SCD_QUEUE_CFG with the enable flag clear), when the station goes away. */
 void iwl22_txq_free(UCHAR sta_id, UCHAR tid)
 {
@@ -243,9 +270,9 @@ void iwl22_txq_free(UCHAR sta_id, UCHAR tid)
 
 /* A data frame in the data queue's ring: three transfer buffers (the first 20 bytes of the command, the rest of the command
  * and the 802.11 header, the payload at ph + 256), and its entry in the byte-count table (frame length in dwords). */
-void iwl22_data_tfd(USHORT idx, ULONG ph, USHORT cmdlen, USHORT paylen, USHORT totlen)
+void iwl22_data_tfd(USHORT agg, USHORT idx, ULONG ph, USHORT cmdlen, USHORT paylen, USHORT totlen)
 {
-   UCHAR FAR *t = DPTR(g_dring) + (idx & (DQ_N - 1)) * TFH_SIZE;
+   UCHAR FAR *t = DPTR(agg ? g_aring : g_dring) + (idx & (DQ_N - 1)) * TFH_SIZE;
 
    fmemset(t, 0, TFH_SIZE);
    put16(t + 2, 20);
@@ -258,7 +285,7 @@ void iwl22_data_tfd(USHORT idx, ULONG ph, USHORT cmdlen, USHORT paylen, USHORT t
       put16(t, 3);
    } else
       put16(t, 2);
-   put16(DPTR(g_dbc) + (idx & (DQ_N - 1)) * 2, (USHORT)((totlen + 3) >> 2));
+   put16(DPTR(agg ? g_abc : g_dbc) + (idx & (DQ_N - 1)) * 2, (USHORT)((totlen + 3) >> 2));
 }
 
 void iwl22_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), void (*nl)(void))

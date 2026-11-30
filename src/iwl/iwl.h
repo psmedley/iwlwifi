@@ -922,7 +922,11 @@ void   iwl22_post(USHORT idx, ULONG phys, USHORT len);
 extern USHORT g_q22_fail;
 int    iwl22_txq_alloc(UCHAR sta_id, UCHAR tid, USHORT size, USHORT FAR *qid);
 void   iwl22_txq_free(UCHAR sta_id, UCHAR tid);
-void   iwl22_data_tfd(USHORT idx, ULONG ph, USHORT cmdlen, USHORT paylen, USHORT totlen);
+void   iwl22_data_tfd(USHORT agg, USHORT idx, ULONG ph, USHORT cmdlen, USHORT paylen, USHORT totlen);
+int    iwl22_aggq_cfg(void);                      /* AX200: ask the firmware for the TID 0 aggregation queue (answer: iwl22_aggq_answer) */
+int    iwl22_aggq_answer(UCHAR FAR *p, USHORT len);
+void   txa_scd_answer(UCHAR idx, UCHAR ok, UCHAR FAR *p, USHORT len);
+void   iwl22_aggq_reset(void);
 int    iwl22_dataq_create(USHORT sta);
 void   iwl22_dataq_destroy(USHORT sta);
 void   iwl22_free_all(void);

@@ -1051,8 +1051,19 @@ void iwl22_ba_notif(UCHAR FAR *p, USHORT len)
    o = (USHORT)(32 + rc * 4);                      /* ra_tid entries: q_num, tid, ssn (4 bytes each), then the tfd entries (8 bytes each) */
    if ((ULONG)o + (ULONG)tc * 8UL > (ULONG)len)
       return;
-   /* the tfd_index of these notifications is not trusted yet (it freed slots the firmware still used): slots are released by the TX responses and, as a safety net, by age */
-   (void)tc; (void)o;
+   if (iwl_txq_present(QI_AGG) && iwl_txq_qid(QI_AGG) != 0xFFFF) {   /* the aggregation queue: free what the block ack covers */
+      USHORT fl = rt_irq_save();
+
+      if (!rt_lock_acquire(&g_hwtxlk, (USHORT)(rt_cpu_id() + 1))) {
+         while (tc--) {
+            if (get16(p + o) == iwl_txq_qid(QI_AGG))
+               iwl_txq_reclaim_to(QI_AGG, (USHORT)(get16(p + o + 2) & (DQ_N - 1)));
+            o = (USHORT)(o + 8);
+         }
+         rt_lock_release(&g_hwtxlk);
+      }
+      rt_irq_restore(fl);
+   }
 }
 
 void iwl_tx_done(UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
@@ -1076,7 +1087,7 @@ void iwl_tx_done(UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
          USHORT fl = rt_irq_save();
 
          if (!rt_lock_acquire(&g_hwtxlk, (USHORT)(rt_cpu_id() + 1))) {
-            iwl_txq_reclaim_to(QI_BE, (USHORT)(get32(p + stoff + 4) & (DQ_N - 1)));
+            iwl_txq_reclaim_to((USHORT)((iwl_txq_present(QI_AGG) && qid == iwl_txq_qid(QI_AGG)) ? QI_AGG : QI_BE), (USHORT)(get32(p + stoff + 4) & (DQ_N - 1)));
             rt_lock_release(&g_hwtxlk);
          }
          rt_irq_restore(fl);
