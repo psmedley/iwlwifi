@@ -576,10 +576,13 @@ static void tx_addba_req(void)
    f[26] = g_atx_tok;
    put16((UCHAR FAR *)f + 27, (USHORT)(0x0002 | (0 << 2) | (64 << 6)));   /* immediate BA, TID 0, 64 buffers   */
    put16((UCHAR FAR *)f + 31, (USHORT)(hw_qos_sn() << 4));                /* starting sequence number          */
+   if (hw_mgmt_tx((UCHAR FAR *)f, 33)) {                /* no free slot (the data queue is saturated during an upload): try again at the next tick */
+      g_atx_pend = 1;
+      return;
+   }
    g_atx = ATX_WAIT;
    g_atx_t = dd_ms();
    g_atx_req++;
-   hw_mgmt_tx((UCHAR FAR *)f, 33);
 }
 
 /* Service path, after every run. */
