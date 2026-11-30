@@ -539,7 +539,7 @@ static UCHAR  g_atx, g_atx_pend, g_atx_tok;
 static USHORT g_atx_cnt;
 static ULONG  g_atx_t, g_atx_next;
 UCHAR  g_ampdu_par;                                     /* the AP's HT capabilities A-MPDU parameters byte      */
-USHORT g_atx_req, g_atx_ok, g_atx_refused, g_atx_timeout, g_atx_delba, g_tx_qos;
+USHORT g_atx_txfail, g_atx_req, g_atx_ok, g_atx_refused, g_atx_timeout, g_atx_delba, g_tx_qos;
 
 static void atx_reset(void)
 {
@@ -577,6 +577,7 @@ static void tx_addba_req(void)
    put16((UCHAR FAR *)f + 27, (USHORT)(0x0002 | (0 << 2) | (64 << 6)));   /* immediate BA, TID 0, 64 buffers   */
    put16((UCHAR FAR *)f + 31, (USHORT)(hw_qos_sn() << 4));                /* starting sequence number          */
    if (hw_mgmt_tx((UCHAR FAR *)f, 33)) {                /* no free slot (the data queue is saturated during an upload): try again at the next tick */
+      g_atx_txfail++;
       g_atx_pend = 1;
       return;
    }
