@@ -361,6 +361,7 @@ static void build_status(void)
    ps(" refusedwhy(nobuf,hw)="); ph(g_ba_why_nobuf, 2); ps(","); ph(g_ba_why_hw, 2); nl();
    ps("TXBA(tx aggregation) qosframes="); ph(g_tx_qos, 4); ps(" addba="); ph(g_atx_req, 4); { extern USHORT g_atx_txfail; ps(" (no slot: "); ph(g_atx_txfail, 4); ps(")"); } ps(" accepted="); ph(g_atx_ok, 4);
    ps(" refused="); ph(g_atx_refused, 4); ps(" timeouts="); ph(g_atx_timeout, 4); ps(" delba="); ph(g_atx_delba, 4); nl();
+   { extern UCHAR g_addba_dump[33]; ps("ADDBAREQ "); for (i = 0; i < 33; i++) ph(g_addba_dump[i], 2); nl(); }
    ps("LAT irq2hook max="); ph(g_lat_max, 4); ps("ms n="); ph(g_lat_n, 4);
    ps(" avg="); ph(g_lat_n ? u32_div(g_lat_sum, g_lat_n) : 0, 4); ps("ms service busy total="); ph(g_busy_tot, 8);
    ps("ms worst-second="); ph(g_busy_max, 4); ps("ms hooks="); ph(g_hook_runs, 4); ps(" irqs="); ph(g_irq_count, 4); nl();

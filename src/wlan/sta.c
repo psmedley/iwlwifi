@@ -558,6 +558,8 @@ static void atx_backoff(ULONG ms)
       g_atx_next = 1;
 }
 
+UCHAR g_addba_dump[33];                                /* the last ADDBA request as handed to the back end (status text ADDBAREQ) */
+
 static void tx_addba_req(void)
 {
    static UCHAR f[33];
@@ -576,6 +578,7 @@ static void tx_addba_req(void)
    f[26] = g_atx_tok;
    put16((UCHAR FAR *)f + 27, (USHORT)(0x0002 | (0 << 2) | (64 << 6)));   /* immediate BA, TID 0, 64 buffers   */
    put16((UCHAR FAR *)f + 31, (USHORT)(hw_qos_sn() << 4));                /* starting sequence number          */
+   fmemcpy((UCHAR FAR *)g_addba_dump, (UCHAR FAR *)f, 33);
    if (hw_mgmt_tx((UCHAR FAR *)f, 33)) {                /* no free slot (the data queue is saturated during an upload): try again at the next tick */
       g_atx_txfail++;
       g_atx_pend = 1;
