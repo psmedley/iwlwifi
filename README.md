@@ -19,6 +19,7 @@ NASM; no IBM DDK is needed.
 > | Intel Wireless-AC 8265 / 8275 | `8086:24FD` | `iwlwifi-8265-36.ucode` | working (one tester's report, 2.4 GHz HT20: join, WPA2-PSK, transmit aggregation active) | no speeds reported yet |
 > | Intel Wireless-AC 9560 (CNVi) | `8086:A370`, subsystem `4030` | `iwlwifi-9000-pu-b0-jf-b0-46.ucode` | working, experimental | **15.4 MB/s down, 14.4 MB/s up** (5 GHz, 80 MHz VHT) |
 > | Intel Wi-Fi 6 AX200 / Killer AX1650 | `8086:2723` | `iwlwifi-cc-a0-77.ucode` (or `-50`) | working, experimental (scan, join, WPA2-PSK, DHCP, ping, downloads); firmware 77 recommended | 9.5 MB/s down (5 GHz VHT80, 2 streams, receive block ack), 300 MB without a reconnect; see docs/TESTING.md |
+> | Intel Wireless-N/AC 7260 | `8086:08B1`, `08B2` | `iwlwifi-7260-17.ucode` | written (the 7265 code path plus the interrupt coalescing work-around), not yet tried on hardware | - |
 > | Intel Wireless 7265 / 3165 | `8086:095A`, `095B`, `3165`, `3166` | `iwlwifi-7265D-29.ucode` (D step), `iwlwifi-7265-17.ucode` | written, not yet tried on hardware | - |
 >
 > The AX201 / AX210 / AX211 families need a further transport generation (see [docs/NEXT.md](docs/NEXT.md)); they are not

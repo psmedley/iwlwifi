@@ -48,7 +48,7 @@ SIZE_IS(bt_coex_cmd_t, 8);
  * found, and as the starting point for adding them (docs/ADDING-A-DEVICE.md). */
 static const iwl_cfg_t cfg_8260 = { IWL_FAM_8000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-8000C-36.ucode" };
 static const iwl_cfg_t cfg_8265 = { IWL_FAM_8000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-8265-36.ucode" };
-static const iwl_cfg_t cfg_7260 = { IWL_FAM_7000, IWL_NVM,     1, 0, 16384U, "iwlwifi-7260-17.ucode" };
+static const iwl_cfg_t cfg_7260 = { IWL_FAM_7000, IWL_NVM,     1, 1, 16384U, "iwlwifi-7260-17.ucode" };   /* the 7265 code path plus the interrupt coalescing work-around (host_int_oper) */
 static const iwl_cfg_t cfg_3160 = { IWL_FAM_7000, IWL_NVM,     1, 0, 16384U, "iwlwifi-3160-17.ucode" };
 static const iwl_cfg_t cfg_7265 = { IWL_FAM_7000, IWL_NVM,     0, 1, 16384U, "iwlwifi-7265D-29.ucode" };
 static const iwl_cfg_t cfg_3168 = { IWL_FAM_7000, IWL_NVM_SDP, 0, 0, 16384U, "iwlwifi-3168-29.ucode" };
@@ -65,8 +65,8 @@ static const iwl_dev_t g_devs[] = {
    { 0x24F6, 0xFFFF, &cfg_8260, "Intel(R) Dual Band Wireless-AC 8260" },
    { 0x24FD, 0xFFFF, &cfg_8265, "Intel(R) Dual Band Wireless-AC 8265 (experimental)" },
    /* 7000 family: not driven yet (firmware download without CPU2, NVM layout, 7260 coalescing work-around) */
-   { 0x08B1, 0xFFFF, &cfg_7260, "Intel(R) Wireless-N/AC 7260 (not supported yet)" },
-   { 0x08B2, 0xFFFF, &cfg_7260, "Intel(R) Wireless-N/AC 7260 (not supported yet)" },
+   { 0x08B1, 0xFFFF, &cfg_7260, "Intel(R) Wireless-N/AC 7260 (experimental)" },
+   { 0x08B2, 0xFFFF, &cfg_7260, "Intel(R) Wireless-N/AC 7260 (experimental)" },
    { 0x08B3, 0xFFFF, &cfg_3160, "Intel(R) Wireless 3160 (not supported yet)" },
    { 0x08B4, 0xFFFF, &cfg_3160, "Intel(R) Wireless 3160 (not supported yet)" },
    { 0x095A, 0xFFFF, &cfg_7265, "Intel(R) Wireless 7265 (experimental)" },
