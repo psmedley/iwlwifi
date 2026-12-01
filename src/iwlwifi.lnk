@@ -1,34 +1,48 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# wlink directives for IWLWIFI.OS2 (the container of the QCA6174 and RTL88EU drivers: 16-bit NE "dll" with an
-# IOPL code segment, no default libraries). hdr.obj must be first, end.obj last.
-format os2 dll
+# wlink directives for IWLWIFI.OS2 (mixed 16/32-bit OS/2 LX Physical Device Driver).
+# Modeled on uniaud32 and MultiMac:
+#   Object 1: DATA16 (device headers IWLHLP$ -> WRND32$ at offset 0, NDIS 2.0.1 tables)
+#   Object 2: CODE16 (16-bit stubs, Ring-3 INIT helper, NDIS thunks, DevHlp trampoline)
+#   Object 3: CGROUP (32-bit flat code, KernVMLock'd)
+#   Object 4: DGROUP (32-bit flat data/BSS, KernVMLock'd)
+# startup16.obj MUST be first, end16.obj MUST be last.
+system os2v2 physdevice
 name IWLWIFI.OS2
-option quiet,map=IWLWIFI.map,verbose,caseexact,eliminate,nodefaultlibs
-option description '@#IWLWIFI-OS2:0.0.1#@##1## 24 Nov 2026 12:00:00     ARCAOS-DEV::en:US:2:::@@Intel Wireless (iwlwifi family, 8260) PCIe WiFi driver for OS/2 and ArcaOS (GenMAC + NDIS) phase 1'
-segment class 'CODE' iopl
-import DOSOPEN DOSCALLS.70
-import DOSCLOSE DOSCALLS.59
-import DOSREAD DOSCALLS.137
-import DOSDEVIOCTL DOSCALLS.53
-file obj/hdr.obj
-file obj/lib.obj
-file obj/ndisx.obj
+option quiet,map=IWLWIFI.map,verbose,caseexact,dosseg,eliminate,nodefaultlibs,alignment=16
+option description '@#IWLWIFI-OS2:0.0.2#@##1## 01 Dec 2026 21:00:00     ARCAOS-DEV::en:US:2:::@@Intel Wireless (iwlwifi mixed 16/32) PCIe WiFi driver for OS/2 and ArcaOS stage 1'
+
+import DOS32FLATDS             DOSCALLS.370
+import DOSOPEN                 DOSCALLS.70
+import DOSCLOSE                DOSCALLS.59
+import DOSREAD                 DOSCALLS.137
+import DOSWRITE                DOSCALLS.138
+import DOSDEVIOCTL             DOSCALLS.53
+
+import KernBlock               KEE.30
+import KernWakeup              KEE.31
+import KernThunkStackTo16      KEE.40
+import KernThunkStackTo32      KEE.41
+import KernArmHook             KEE.44
+import KernAllocateContextHook KEE.45
+import KernCopyIn              KEE.50
+import KernCopyOut             KEE.51
+import KernVMAlloc             KEE.60
+import KernVMFree              KEE.61
+import KernVMLock              KEE.62
+import KernVMUnlock            KEE.63
+import KernLinToPageList       KEE.64
+import KernSelToFlat           KEE.66
+import _KernSISData            KEE.90
+
+file obj/startup16.obj
+file obj/ndis16.obj
+file obj/rt32.obj
 file obj/strat.obj
 file obj/pci.obj
 file obj/mem.obj
-file obj/iwl_cfg.obj
-file obj/iwl_fw.obj
-file obj/iwl_trans.obj
-file obj/iwl_mvm.obj
-file obj/iwl_nvm.obj
-file obj/iwl_phydb.obj
-file obj/iwl_scan.obj
-file obj/iwl_agg.obj
-file obj/iwl_ctxt.obj
-file obj/iwl_gen2.obj
-file obj/iwl_mac.obj
-file obj/sta.obj
 file obj/ndis.obj
 file obj/genmac.obj
 file obj/dbg.obj
-file obj/end.obj
+file obj/iwl_cfg.obj
+file obj/stage1_stubs.obj
+file obj/end16.obj

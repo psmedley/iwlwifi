@@ -1,0 +1,30 @@
+; SPDX-License-Identifier: GPL-2.0-only
+;
+; end16.asm - Resident-end markers for 16-bit (DATA16/CODE16) and 32-bit (CGROUP/DGROUP)
+; segments (Open Watcom WASM). MUST be linked LAST in iwlwifi.lnk!
+
+        .386p
+
+        include segments.inc
+
+DATA16 segment
+        public __OffFinalDS16
+__OffFinalDS16  label byte
+DATA16 ends
+
+CODE16 segment
+        public __OffFinalCS16
+__OffFinalCS16  label byte
+CODE16 ends
+
+LASTCODE32 segment
+        public __OffFinalCS32
+__OffFinalCS32  label byte
+LASTCODE32 ends
+
+LASTBSS32 segment
+        public __OffFinalDS32
+__OffFinalDS32  label byte
+LASTBSS32 ends
+
+        end
