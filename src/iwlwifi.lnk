@@ -8,8 +8,13 @@
 # startup16.obj MUST be first, end16.obj MUST be last.
 system os2v2 physdevice
 name IWLWIFI.OS2
-option quiet,map=IWLWIFI.map,verbose,caseexact,dosseg,eliminate,nodefaultlibs,alignment=16
-option description '@#IWLWIFI-OS2:0.0.2#@##1## 01 Dec 2026 21:00:00     ARCAOS-DEV::en:US:2:::@@Intel Wireless (iwlwifi mixed 16/32) PCIe WiFi driver for OS/2 and ArcaOS stage 1'
+option quiet,map=IWLWIFI.map,verbose,caseexact,int,tog,dosseg,eliminate,nodefaultlibs,alignment=16
+option modname='IWLWIFI'
+option description '@#IWLWIFI-OS2:0.0.2#@##1## 01 Dec 2026 21:35:00     ARCAOS-DEV::en:US:2:::@@Intel Wireless (iwlwifi mixed 16/32) PCIe WiFi driver for OS/2 and ArcaOS stage 1'
+segment class 'DATA16' shared
+segment class 'DATA'   shared
+segment class 'CONST'  shared
+segment class 'BSS'    shared
 
 import DOS32FLATDS             DOSCALLS.370
 import DOSOPEN                 DOSCALLS.70
