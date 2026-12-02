@@ -44,6 +44,19 @@ static int store_section(USHORT type, ULONG off, ULONG len)
    return 0;
 }
 
+static int store_dvm_section(USHORT type, ULONG devoff, ULONG off, ULONG len)
+{
+   fwimg_t *im = &g_fw.img[type];
+
+   if (!len || im->nsec >= UCODE_SECT_MAX)
+      return -1;
+   im->sec[im->nsec].devoff = devoff;
+   im->sec[im->nsec].off = off;
+   im->sec[im->nsec].len = len;
+   im->nsec++;
+   return 0;
+}
+
 /* "major.minor.api" as Linux prints it for firmware 35 and later: decimal, 8 hex digits, decimal */
 static USHORT put_dec(char *s, USHORT v)
 {
@@ -112,6 +125,22 @@ int iwl_fw_parse(void)
          continue;
       }
       switch ((USHORT)type) {
+      case UCODE_TLV_INST:                        /* 6000-series: runtime instruction image at 0x000000     */
+         if (store_dvm_section(UCODE_REGULAR, 0x000000UL, pos, tlen))
+            return -3;
+         break;
+      case UCODE_TLV_DATA:                        /* 6000-series: runtime data image at 0x800000            */
+         if (store_dvm_section(UCODE_REGULAR, 0x800000UL, pos, tlen))
+            return -3;
+         break;
+      case UCODE_TLV_INIT:                        /* 6000-series: INIT instruction image at 0x000000        */
+         if (store_dvm_section(UCODE_INIT, 0x000000UL, pos, tlen))
+            return -3;
+         break;
+      case UCODE_TLV_INIT_DATA:                   /* 6000-series: INIT data image at 0x800000               */
+         if (store_dvm_section(UCODE_INIT, 0x800000UL, pos, tlen))
+            return -3;
+         break;
       case UCODE_TLV_SEC_RT:
          if (store_section(UCODE_REGULAR, pos, tlen))
             return -3;

@@ -47,10 +47,27 @@ SIZE_IS(rx_completion_desc_t, 32);
 SIZE_IS(tx_cmd_gen3_t, 28);
 SIZE_IS(context_info_gen3_t, 104);
 SIZE_IS(prph_scratch_t, 1660);
+SIZE_IS(dvm_rxon_t, 50);
+SIZE_IS(dvm_timing_t, 20);
+SIZE_IS(dvm_node_t, 92);
+SIZE_IS(dvm_tx_cmd_t, 56);
+SIZE_IS(dvm_lq_cmd_t, 88);
+SIZE_IS(dvm_scan_hdr_t, 28);
+SIZE_IS(dvm_scan_essid_t, 34);
+SIZE_IS(dvm_scan_chan_t, 12);
+SIZE_IS(dvm_rx_stat_t, 60);
+SIZE_IS(dvm_tx_stat_t, 36);
+SIZE_IS(dvm_calib_cfg_t, 92);
+SIZE_IS(dvm_wimax_coex_t, 68);
+SIZE_IS(dvm_pmgt_t, 36);
+SIZE_IS(dvm_btcoex_t, 12);
+SIZE_IS(dvm_crit_temp_t, 12);
+SIZE_IS(dvm_txpower_t, 4);
 
 /* ---- family configurations --------------------------------------------------------------------------- */
 /* Only the 8000 family is driven by this build. The others are listed so that the driver can name what it
  * found, and as the starting point for adding them (docs/ADDING-A-DEVICE.md). */
+static const iwl_cfg_t cfg_6205 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iwlwifi-6000g2a-6.ucode" };
 static const iwl_cfg_t cfg_8260 = { IWL_FAM_8000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-8000C-36.ucode" };
 static const iwl_cfg_t cfg_8265 = { IWL_FAM_8000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-8265-36.ucode" };
 static const iwl_cfg_t cfg_7260 = { IWL_FAM_7000, IWL_NVM,     1, 1, 16384U, "iwlwifi-7260-17.ucode" };   /* the 7265 code path plus the interrupt coalescing work-around (host_int_oper) */
@@ -60,7 +77,8 @@ static const iwl_cfg_t cfg_3168 = { IWL_FAM_7000, IWL_NVM_SDP, 0, 0, 16384U, "iw
 static const iwl_cfg_t cfg_9560 = { IWL_FAM_9000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-9000-pu-b0-jf-b0-46.ucode", 1 };   /* CNVi, "Jefferson Peak" radio */
 static const iwl_cfg_t cfg_9560_x = { IWL_FAM_9000, IWL_NVM_EXT, 0, 0, 32768U, "iwlwifi-9000-pu-b0-jf-b0-46.ucode", 1 };
 static const iwl_cfg_t cfg_ax200 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-cc-a0-77.ucode", 0 };   /* firmware 77 (the file Linux 6.x and OpenBSD iwx use); firmware 50 still works: the command layouts follow the versions the file announces */
-static const iwl_cfg_t cfg_ax201_500 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-hr-b0-77.ucode", 1, (char *)0, 0, 1, 0, 500 };     /* CNVi: A0F0, 02F0, 06F0 */
+static const iwl_cfg_t cfg_ax201_500 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-hr-b0-77.ucode", 1, (char *)0, 0, 1, 0, 500 };     /* CNVi: A0F0, 02F0, 06F0 (Harrison Peak / AX201) */
+static const iwl_cfg_t cfg_cml_quz_jf = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-jf-b0-77.ucode", 1, (char *)0, 0, 1, 0, 500 };    /* CNVi: 02F0, 06F0 (Jefferson Peak / 9461/9462/9560) */
 static const iwl_cfg_t cfg_ax201_1820 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-hr-b0-77.ucode", 1, (char *)0, 0, 3, 0, 1820 };   /* CNVi: 34F0, 3DF0, 4DF0 */
 static const iwl_cfg_t cfg_ax201_12000 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-hr-b0-77.ucode", 1, (char *)0, 0, 2, 1, 12000 }; /* CNVi: 43F0 */
 static const iwl_cfg_t cfg_ax210_ty = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-ty-a0-gf-a0-77.ucode", 0, "iwlwifi-ty-a0-gf-a0.pnvm", 0, 0, 0, 0 };
@@ -69,6 +87,9 @@ static const iwl_cfg_t cfg_ax211_imr = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768
 static const iwl_cfg_t cfg_9260 = { IWL_FAM_9000, IWL_NVM_EXT, 0, 0, 32768U, "iwlwifi-9260-th-b0-jf-b0-46.ucode" };
 
 static const iwl_dev_t g_devs[] = {
+   /* 6000 family (iwldvm / iwn: Centrino Advanced-N 6205 Taylor Peak) */
+   { 0x0082, 0xFFFF, &cfg_6205, "Intel(R) Centrino(R) Advanced-N 6205 (experimental)" },
+   { 0x0085, 0xFFFF, &cfg_6205, "Intel(R) Centrino(R) Advanced-N 6205 AGN (experimental)" },
    /* 8000 family (Linux cfg/8000.c: iwl8260_cfg, iwl8265_cfg) */
    { 0x24F3, 0xFFFF, &cfg_8260, "Intel(R) Dual Band Wireless-AC 8260" },
    { 0x24F4, 0xFFFF, &cfg_8260, "Intel(R) Dual Band Wireless-AC 8260" },
@@ -90,7 +111,38 @@ static const iwl_dev_t g_devs[] = {
    /* 22000 / AX210 families */
    { 0x2723, 0xFFFF, &cfg_ax200, "Intel(R) Wi-Fi 6 AX200 (scan only)" },
    { 0xA0F0, 0xFFFF, &cfg_ax201_500, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
-   { 0x02F0, 0xFFFF, &cfg_ax201_500, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
+   /* Comet Lake PCH-LP CNVi (8086:02F0): QuZ MAC with either Jefferson Peak (9461/9462/9560) or Harrison Peak (AX201/AX101) RF */
+   { 0x02F0, 0x0030, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x0034, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x0038, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x003C, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x0060, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9461, experimental)" },
+   { 0x02F0, 0x0064, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9461, experimental)" },
+   { 0x02F0, 0x00A0, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9462, experimental)" },
+   { 0x02F0, 0x00A4, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9462, experimental)" },
+   { 0x02F0, 0x0230, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x0234, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x0238, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x023C, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x0260, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9461, experimental)" },
+   { 0x02F0, 0x0264, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9461, experimental)" },
+   { 0x02F0, 0x02A0, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9462, experimental)" },
+   { 0x02F0, 0x02A4, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9462, experimental)" },
+   { 0x02F0, 0x1030, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x1551, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (Killer 1550s, experimental)" },
+   { 0x02F0, 0x1552, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (Killer 1550i, experimental)" },
+   { 0x02F0, 0x2030, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x2034, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x4030, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x4034, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x40A4, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9462, experimental)" },
+   { 0x02F0, 0x4234, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x42A4, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9462, experimental)" },
+   { 0x02F0, 0x6030, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0x6034, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0xA030, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0xA034, &cfg_cml_quz_jf, "Intel(R) Comet Lake PCH-LP CNVi WiFi (9560, experimental)" },
+   { 0x02F0, 0xFFFF, &cfg_ax201_500, "Intel(R) Comet Lake PCH-LP CNVi WiFi (AX201, experimental)" },
    { 0x06F0, 0xFFFF, &cfg_ax201_500, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
    { 0x34F0, 0xFFFF, &cfg_ax201_1820, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
    { 0x3DF0, 0xFFFF, &cfg_ax201_1820, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },

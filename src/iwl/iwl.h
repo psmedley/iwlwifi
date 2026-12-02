@@ -15,11 +15,13 @@
 /* =================================================================================================== */
 /* Device families and the device table (iwl_cfg.c)                                                   */
 /* =================================================================================================== */
+#define IWL_FAM_6000    0                       /* 6205 (iwldvm / iwn: OTP/EEPROM, RXON, ADD_NODE)        */
 #define IWL_FAM_7000    1                       /* 7260, 3160, 7265, 3165, 3168                         */
 #define IWL_FAM_8000    2                       /* 8260, 8265, 4165                                     */
 #define IWL_FAM_9000    3                       /* 9260, 9461, 9462, 9560                               */
 #define IWL_FAM_22000   4                       /* AX200 (gen2 transport: context information, TFH descriptors) */
 #define IWL_FAM_AX210   5                       /* AX210 / AX211 (gen3 context info, IML, PNVM, tx_cmd_gen3)    */
+#define IWL_IS_DVM(f)   ((f) == IWL_FAM_6000)
 #define IWL_IS_GEN2(f)  ((f) >= IWL_FAM_22000)
 #define IWL_IS_AX210(f) ((f) >= IWL_FAM_AX210)
 
@@ -217,6 +219,8 @@ extern char *g_devname;
 #define SCD_SRAM_BASE_ADDR          (SCD_BASE + 0x0)
 #define SCD_DRAM_BASE_ADDR          (SCD_BASE + 0x8)
 #define SCD_TXFACT                  (SCD_BASE + 0x10)
+#define SCD_QCHAIN_SEL              (SCD_BASE + 0xE8)
+#define SCD_INTR_MASK               (SCD_BASE + 0x108)
 #define SCD_CHAINEXT_EN             (SCD_BASE + 0x244)
 #define SCD_AGGR_SEL                (SCD_BASE + 0x248)
 #define SCD_GP_CTRL                 (SCD_BASE + 0x1A8)
@@ -252,6 +256,7 @@ extern char *g_devname;
 #define DQA_AUX_QUEUE           1
 #define DQA_MIN_MGMT_QUEUE      5               /* + EDCA access category (BE 0, BK 1, VI 2, VO 3)        */
 #define DQA_MIN_DATA_QUEUE      10              /* + TID: the transmit aggregation queue of that TID      */
+#define DVM_CMD_QUEUE           4               /* 6000-series (iwldvm) command queue                     */
 #define LEGACY_CMD_QUEUE        9
 #define LEGACY_AUX_QUEUE        15
 #define TX_FIFO_BK              0
@@ -284,6 +289,10 @@ extern USHORT g_txs;
 /* Firmware file (.ucode, TLV format)                                                                  */
 /* =================================================================================================== */
 #define TLV_UCODE_MAGIC         0x0A4C5749UL    /* "IWL\n"                                                */
+#define UCODE_TLV_INST          1               /* 6000-series runtime instruction section (0x000000)     */
+#define UCODE_TLV_DATA          2               /* 6000-series runtime data section (0x800000)            */
+#define UCODE_TLV_INIT          3               /* 6000-series INIT instruction section (0x000000)        */
+#define UCODE_TLV_INIT_DATA     4               /* 6000-series INIT data section (0x800000)               */
 #define UCODE_TLV_PROBE_MAX_LEN 6
 #define UCODE_TLV_PAN           7
 #define UCODE_TLV_FLAGS         18
@@ -945,6 +954,7 @@ void   iwl_tx_reclaim(UCHAR qid, UCHAR idx);
 /* data queues (QI_BE, QI_AGG): a free slot, put a frame in it (bell 1 = tell the device now), bookkeeping */
 UCHAR FAR *iwl_txq_slot(USHORT qi, USHORT *idx, ULONG *phys);
 int    iwl_txq_kick(USHORT qi, USHORT idx, USHORT cmdlen, USHORT paylen, USHORT totlen, USHORT bell);
+int    iwl_txq_kick_sta(USHORT qi, USHORT idx, USHORT cmdlen, USHORT paylen, USHORT totlen, UCHAR sta, USHORT bell);
 void   iwl_txq_bell(USHORT qi);
 void   iwl_txq_reset(USHORT qi, USHORT idx);     /* an aggregation queue starts at ring index idx            */
 void   iwl_txq_reclaim_to(USHORT qi, USHORT idx);   /* free the slots before ring index idx                   */
@@ -1059,5 +1069,289 @@ extern UCHAR g_phy_on;
 extern USHORT g_tx_ok, g_tx_fail, g_rx_mpdu, g_rx_crc, g_rx_decfail;
 extern USHORT g_tx_last_st, g_tx_last_fail, g_tx_st_hist[4];
 extern ULONG  g_tx_last_rate;
+
+/* =================================================================================================== */
+/* 6000-series (iwldvm / 6205 Taylor Peak) structures and hooks (iwl_dvm.c)                            */
+/* =================================================================================================== */
+#define CSR_EEPROM_REG                  0x02C
+#define CSR_EEPROM_GP                   0x030
+#define CSR_OTP_GP_REG                  0x034
+#define CSR_GP_DRIVER_REG               0x050
+
+#define DVM_STA_BSS                     0
+#define DVM_STA_BCAST                   15
+
+#define DVM_CMD_RXON                    0x10
+#define DVM_CMD_TIMING                  0x14
+#define DVM_CMD_ADD_NODE                0x18
+#define DVM_CMD_TX_DATA                 0x1C
+#define DVM_CMD_LINK_QUALITY            0x4E
+#define DVM_CMD_WIMAX_COEX              0x5A
+#define DVM_CMD_CALIB_CONFIG            0x65
+#define DVM_CMD_SET_POWER_MODE          0x77
+#define DVM_CMD_SCAN                    0x80
+#define DVM_CMD_TXPOWER_DBM             0x95
+#define DVM_CMD_TX_ANT_CONFIG           0x98
+#define DVM_CMD_BT_COEX                 0x9B
+#define DVM_CMD_SET_CRITICAL_TEMP       0xA4
+#define DVM_CMD_PHY_CALIB               0xB0
+
+#define DVM_NOTIF_ALIVE                 0x01
+#define DVM_NOTIF_TX_DONE               0x1C
+#define DVM_NOTIF_CALIB_RESULT          0x66
+#define DVM_NOTIF_CALIB_DONE            0x67
+#define DVM_NOTIF_START_SCAN            0x82
+#define DVM_NOTIF_STOP_SCAN             0x84
+#define DVM_NOTIF_BEACON_MISSED         0xA2
+#define DVM_NOTIF_RX_PHY                0xC0
+#define DVM_NOTIF_RX_MPDU               0xC1
+
+typedef struct {
+   UCHAR  myaddr[6];
+   USHORT rsvd1;
+   UCHAR  bssid[6];
+   USHORT rsvd2;
+   UCHAR  wlap[6];
+   USHORT rsvd3;
+   UCHAR  mode;
+   UCHAR  air;
+   USHORT rxchain;
+   UCHAR  ofdm_mask;
+   UCHAR  cck_mask;
+   USHORT associd;
+   ULONG  flags;
+   ULONG  filter;
+   UCHAR  chan;
+   UCHAR  rsvd4;
+   UCHAR  ht_single_mask;
+   UCHAR  ht_dual_mask;
+   UCHAR  ht_triple_mask;
+   UCHAR  rsvd5;
+   USHORT acquisition;
+   USHORT rsvd6;
+} dvm_rxon_t;                                   /* 50 bytes (IWN5000_RXONSZ)                              */
+
+typedef struct {
+   ULONG  tstamp_lo;
+   ULONG  tstamp_hi;
+   USHORT bintval;
+   USHORT atim;
+   ULONG  binitval;
+   USHORT lintval;
+   USHORT rsvd;
+} dvm_timing_t;                                 /* 20 bytes                                               */
+
+typedef struct {
+   UCHAR  control;
+   UCHAR  rsvd1[3];
+   UCHAR  macaddr[6];
+   USHORT rsvd2;
+   UCHAR  id;
+   UCHAR  flags;
+   USHORT rsvd3;
+   USHORT kflags;
+   UCHAR  tsc2;
+   UCHAR  rsvd4;
+   USHORT ttak[5];
+   UCHAR  kid;                                  /* key table offset in uCode                              */
+   UCHAR  rsvd5;
+   UCHAR  key[16];
+   ULONG  tsc_lo;
+   ULONG  tsc_hi;
+   UCHAR  rxmic[8];
+   UCHAR  txmic[8];
+   ULONG  htflags;
+   ULONG  htmask;
+   USHORT disable_tid;
+   USHORT rsvd6;
+   UCHAR  addba_tid;
+   UCHAR  delba_tid;
+   USHORT addba_ssn;
+   ULONG  rsvd7;
+} dvm_node_t;                                   /* 92 bytes                                               */
+
+typedef struct {
+   USHORT len;
+   USHORT lnext;
+   ULONG  flags;
+   ULONG  scratch;
+   UCHAR  plcp;
+   UCHAR  rflags;
+   USHORT xrflags;
+   UCHAR  id;
+   UCHAR  security;
+   UCHAR  linkq;
+   UCHAR  rsvd2;
+   UCHAR  key[16];
+   USHORT fnext;
+   USHORT rsvd3;
+   ULONG  lifetime;
+   ULONG  loaddr;
+   UCHAR  hiaddr;
+   UCHAR  rts_ntries;
+   UCHAR  data_ntries;
+   UCHAR  tid;
+   USHORT timeout;
+   USHORT txop;
+} dvm_tx_cmd_t;                                 /* 56 bytes                                               */
+
+typedef struct {
+   UCHAR  id;
+   UCHAR  rsvd1;
+   USHORT ctl;
+   UCHAR  flags;
+   UCHAR  mimo;
+   UCHAR  antmsk_1stream;
+   UCHAR  antmsk_2stream;
+   UCHAR  ridx[4];
+   USHORT ampdu_limit;
+   UCHAR  ampdu_threshold;
+   UCHAR  ampdu_max;
+   ULONG  rsvd2;
+   struct {
+      UCHAR  plcp;
+      UCHAR  rflags;
+      USHORT xrflags;
+   } retry[16];
+   ULONG  rsvd3;
+} dvm_lq_cmd_t;                                 /* 88 bytes                                               */
+
+typedef struct {
+   USHORT len;
+   UCHAR  rsvd1;
+   UCHAR  nchan;
+   USHORT quiet_time;
+   USHORT quiet_threshold;
+   USHORT crc_threshold;
+   USHORT rxchain;
+   ULONG  max_out;
+   ULONG  pause_scan;
+   ULONG  flags;
+   ULONG  filter;
+} dvm_scan_hdr_t;                               /* 28 bytes                                               */
+
+typedef struct {
+   UCHAR  id;
+   UCHAR  len;
+   UCHAR  data[32];
+} dvm_scan_essid_t;                             /* 34 bytes                                               */
+
+typedef struct {
+   ULONG  flags;
+   USHORT chan;
+   UCHAR  rf_gain;
+   UCHAR  dsp_gain;
+   USHORT active;
+   USHORT passive;
+} dvm_scan_chan_t;                              /* 12 bytes                                               */
+
+typedef struct {
+   UCHAR  phy_len;
+   UCHAR  cfg_phy_len;
+   UCHAR  id;
+   UCHAR  rsvd1;
+   ULONG  tstamp_lo;
+   ULONG  tstamp_hi;
+   ULONG  beacon;
+   USHORT flags;
+   USHORT chan;
+   UCHAR  phybuf[32];
+   UCHAR  rate;
+   UCHAR  rflags;
+   USHORT xrflags;
+   USHORT len;
+   USHORT rsvd3;
+} dvm_rx_stat_t;                                /* 60 bytes                                               */
+
+typedef struct {
+   UCHAR  nframes;
+   UCHAR  btkillcnt;
+   UCHAR  rtsfailcnt;
+   UCHAR  ackfailcnt;
+   UCHAR  rate;
+   UCHAR  rflags;
+   USHORT xrflags;
+   USHORT duration;
+   USHORT rsvd;
+   ULONG  power[2];
+   ULONG  info;
+   USHORT seq;
+   USHORT len;
+   UCHAR  tlc;
+   UCHAR  ratid;
+   UCHAR  fc[2];
+   ULONG  status;
+} dvm_tx_stat_t;                                /* 36 bytes                                               */
+
+typedef struct {
+   ULONG  enable;
+   ULONG  start;
+   ULONG  send;
+   ULONG  apply;
+   ULONG  rsvd;
+} dvm_calib_elem_t;                             /* 20 bytes                                               */
+
+typedef struct {
+   dvm_calib_elem_t once;
+   dvm_calib_elem_t perd;
+   ULONG  flags;
+} dvm_calib_status_t;                           /* 44 bytes                                               */
+
+typedef struct {
+   dvm_calib_status_t ucode;
+   dvm_calib_status_t driver;
+   ULONG  rsvd;
+} dvm_calib_cfg_t;                              /* 92 bytes                                               */
+
+typedef struct {
+   ULONG  flags;
+   UCHAR  events[16 * 4];
+} dvm_wimax_coex_t;                             /* 68 bytes                                               */
+
+typedef struct {
+   USHORT flags;
+   UCHAR  keepalive;
+   UCHAR  debug;
+   ULONG  rxtimeout;
+   ULONG  txtimeout;
+   ULONG  intval[5];
+   ULONG  beacons;
+} dvm_pmgt_t;                                   /* 36 bytes                                               */
+
+typedef struct {
+   UCHAR  flags;
+   UCHAR  lead_time;
+   UCHAR  max_kill;
+   UCHAR  rsvd;
+   ULONG  kill_ack;
+   ULONG  kill_cts;
+} dvm_btcoex_t;                                 /* 12 bytes                                               */
+
+typedef struct {
+   ULONG  rsvd;
+   ULONG  tempM;
+   ULONG  tempR;
+} dvm_crit_temp_t;                              /* 12 bytes                                               */
+
+typedef struct {
+   signed char global_limit;
+   UCHAR       flags;
+   signed char srv_limit;
+   UCHAR       rsvd;
+} dvm_txpower_t;                                /* 4 bytes                                                */
+
+void   iwl6_nic_config(void);
+int    iwl6_post_alive(ULONG sched_phys);
+int    iwl6_up(void);
+void   iwl6_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len);
+int    iwl6_scan(void);
+int    iwl6_join_prepare(struct net_s *n);
+int    iwl6_join_complete(void);
+void   iwl6_leave(void);
+int    iwl6_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx);
+int    iwl6_key_clear(USHORT pairwise, UCHAR idx);
+int    iwl6_mgmt_tx(UCHAR FAR *f, USHORT len);
+int    iwl6_data_tx(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT flags);
+void   iwl6_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), void (*nl)(void));
 
 #endif
