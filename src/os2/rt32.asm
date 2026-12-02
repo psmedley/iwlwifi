@@ -59,6 +59,7 @@ DATA16 ends
 CODE16 segment
         extrn thunk3216_devhelp       : far
         extrn irq_entry_16            : far
+        extrn ctxhook_entry_16        : far
         extrn ndis16_tramp_rxchain    : far
         extrn ndis16_tramp_indcomplete: far
 CODE16 ends
@@ -240,45 +241,24 @@ IRQ32_ proc far
         retf
 IRQ32_ endp
 
-; _dd_hook_entry32: KEE32 KernAllocateContextHook 32-bit handler trampoline.
-; Preserves ALL general-purpose registers, segment registers, and EFLAGS for OS2KRNL.
-; CRITICAL: OS2KRNL invokes context hooks with CS=0168 (FLAT) but SS=16-bit stack (e.g. 1530)!
-; We MUST thunk SS:ESP to 32-bit flat (THUNK_TO_32) whenever SS != DOS32FLATDS so Watcom
-; 32-bit code (which uses EBP for flat pointers, assuming SS==DS==FLAT) never #SS-faults!
+; CTXHOOK32_: called from CODE16:ctxhook_entry_16 (16-bit serialized DevHlp context hook)
         align 4
-        public _dd_hook_entry32
-_dd_hook_entry32 proc near
-        pushad
+        public CTXHOOK32_
+CTXHOOK32_ proc far
         push    ds
         push    es
         push    fs
         push    gs
-        pushfd
         LOAD_FLAT_DS
-        cld
-        mov     ax, ss
-        mov     bx, ds
-        cmp     ax, bx
-        je      short @@hk_flat
-        mov     esi, esp
-        and     sp, 0FFFCh
-        movzx   ebp, sp
         THUNK_TO_32
         call    _dd_hook_c
         THUNK_TO_16
-        mov     esp, esi
-        jmp     short @@hk_done
-@@hk_flat:
-        call    _dd_hook_c
-@@hk_done:
-        popfd
         pop     gs
         pop     fs
         pop     es
         pop     ds
-        popad
-        ret
-_dd_hook_entry32 endp
+        retf
+CTXHOOK32_ endp
 
 ; ---- NDIS 16 -> 32 thunks ----------------------------------------------------------------
 
@@ -524,6 +504,70 @@ _dd_irq_offset proc near
         mov     ax, offset CODE16:irq_entry_16
         ret
 _dd_irq_offset endp
+
+; USHORT __cdecl dd_ctxhook_offset(void): 16-bit offset of CODE16:ctxhook_entry_16 (src=0x05)
+        align 4
+        public _dd_ctxhook_offset
+_dd_ctxhook_offset proc near
+        xor     eax, eax
+        mov     ax, offset CODE16:ctxhook_entry_16
+        ret
+_dd_ctxhook_offset endp
+
+; USHORT __cdecl dd_dh_alloc_ctxhook(USHORT handler, ULONG *handle)       DevHlp 63h
+        align 4
+        public _dd_dh_alloc_ctxhook
+_dd_dh_alloc_ctxhook proc near
+        push    ebp
+        mov     ebp, esp
+        push    ebx
+        push    esi
+        push    edi
+        movzx   eax, word ptr [ebp + 8]
+        mov     ebx, 0FFFFFFFFh
+        mov     edx, 63h
+        call    DevHlp
+        jc      short @@ac_bad
+        mov     edi, dword ptr [ebp + 12]
+        mov     dword ptr [edi], eax
+        xor     eax, eax
+        jmp     short @@ac_out
+@@ac_bad:
+        mov     eax, 1
+@@ac_out:
+        pop     edi
+        pop     esi
+        pop     ebx
+        pop     ebp
+        ret
+_dd_dh_alloc_ctxhook endp
+
+; USHORT __cdecl dd_dh_arm_ctxhook(ULONG data, ULONG handle)              DevHlp 65h
+        align 4
+        public _dd_dh_arm_ctxhook
+_dd_dh_arm_ctxhook proc near
+        push    ebp
+        mov     ebp, esp
+        push    ebx
+        push    esi
+        push    edi
+        mov     eax, dword ptr [ebp + 8]
+        mov     ebx, dword ptr [ebp + 12]
+        mov     ecx, 0FFFFFFFFh
+        mov     edx, 65h
+        call    DevHlp
+        jc      short @@ar_bad
+        xor     eax, eax
+        jmp     short @@ar_out
+@@ar_bad:
+        mov     eax, 1
+@@ar_out:
+        pop     edi
+        pop     esi
+        pop     ebx
+        pop     ebp
+        ret
+_dd_dh_arm_ctxhook endp
 
 ; USHORT __cdecl dd_dh_setirq(USHORT handler, USHORT irq, USHORT shared)  DevHlp 1Bh
         align 4

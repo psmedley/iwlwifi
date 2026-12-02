@@ -58,6 +58,7 @@ CODE32 segment
         extrn INIT32_DONE_        : far
         extrn STRATEGY32_         : far
         extrn IRQ32_              : far
+        extrn CTXHOOK32_          : far
         extrn thunk1632_devhelp   : far
 CODE32 ends
 
@@ -400,6 +401,33 @@ irq_entry_16 proc far
         leave
         retf
 irq_entry_16 endp
+
+; ---- 16-bit Context Hook stub (registered with DevHlp_AllocateCtxHook 63h) ---------------
+; Runs as a serialized 16-bit PDD context hook (matching original 16-bit driver SMP model
+; with OS/2 TCPIP/SOCKETS.SYS). Preserves all registers and returns via 16-bit RETF.
+        align 2
+        public ctxhook_entry_16
+ctxhook_entry_16 proc far
+        enter   0, 0
+        and     sp, 0FFFCh
+        pushad
+        push    ds
+        push    es
+        push    fs
+        push    gs
+        mov     ax, DATA16
+        mov     ds, ax
+        movzx   ebp, bp
+        cld
+        call    far ptr FLAT:CTXHOOK32_
+        pop     gs
+        pop     fs
+        pop     es
+        pop     ds
+        popad
+        leave
+        retf
+ctxhook_entry_16 endp
 
 ; ---- DevHlp 32->16 trampoline ------------------------------------------------------------
 ; Entered via far jmp from CODE32:DevHlp with stack already thunked to 16-bit.

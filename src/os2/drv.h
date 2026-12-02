@@ -136,7 +136,6 @@ USHORT dd_dev_read(USHORT sfn, ULONG phys, USHORT n);
 
 /* ---- interrupt / context hook glue (pci.c) ----------------------------------------------------- */
 USHORT __cdecl dd_irq_c(void);
-extern void __cdecl dd_hook_entry32(void);
 void   __cdecl dd_hook_c(void);
 
 #include "hw.h"

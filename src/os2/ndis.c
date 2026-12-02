@@ -78,19 +78,17 @@ static void ndis_bufs(void)
    for (b = 0; b < 4; b++) {
       void *va = NULL;
       short sel = 0;
-      ULONG flags = KEE_VMA_FIXED | KEE_VMA_USEHIGHMEM;
+      ULONG sz = (ULONG)32 * RXP_SIZE;          /* 48640 = 0xBE00 bytes (< 64 KB) */
+      ULONG alloc_sz = (sz + 4095UL) & ~4095UL;
       APIRET rc;
 
       if (!g_ndis_rx_sel[b])
          continue;
-      rc = KernVMAlloc(0x10000UL, flags, &va, (void **)-1, &sel);
-      if (rc == 87) {
-         flags &= ~KEE_VMA_USEHIGHMEM;
-         rc = KernVMAlloc(0x10000UL, flags, &va, (void **)-1, &sel);
-      }
+      /* Keep NDIS 16:16 RX pool in low fixed kernel memory (192 KB total) for 16-bit TCPIP/SOCKETS */
+      rc = KernVMAlloc(alloc_sz, KEE_VMA_FIXED, &va, (void **)-1, &sel);
       if (rc != 0 || !va)
          continue;
-      if (rt_dh_lin_to_gdt(g_ndis_rx_sel[b], (ULONG)va, 0x10000UL) != 0) {
+      if (rt_dh_lin_to_gdt(g_ndis_rx_sel[b], (ULONG)va, sz) != 0) {
          KernVMFree(va);
          continue;
       }

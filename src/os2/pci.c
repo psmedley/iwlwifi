@@ -182,9 +182,14 @@ static ULONG  g_irq_t;
 
 int hook_init(void)
 {
+   USHORT rc;
+
    if (g_hook_ok)
       return 0;
-   if (KernAllocateContextHook((void *)dd_hook_entry32, 0UL, &g_hook) != 0)
+   KernSerialize16BitDD();
+   rc = dd_dh_alloc_ctxhook(dd_ctxhook_offset(), &g_hook);
+   KernUnserialize16BitDD();
+   if (rc != 0)
       return -1;
    g_hook_ok = 1;
    return 0;
@@ -192,11 +197,11 @@ int hook_init(void)
 
 void hook_arm(void)
 {
-   if (g_hook_ok)
-      KernArmHook(g_hook, 0UL);
+   if (g_hook_ok && dd_dh_arm_ctxhook(0UL, g_hook) != 0)
+      g_hook_armfail++;
 }
 
-/* Called from rt32.asm:dd_hook_entry32 with all CPU registers and segregs saved. */
+/* Called from startup16.asm:ctxhook_entry_16 -> rt32.asm:CTXHOOK32_ (serialized 16-bit PDD context hook). */
 void __cdecl dd_hook_c(void)
 {
    USHORT d = (USHORT)(dd_ms() - g_irq_t);
