@@ -242,6 +242,9 @@ IRQ32_ endp
 
 ; _dd_hook_entry32: KEE32 KernAllocateContextHook 32-bit handler trampoline.
 ; Preserves ALL general-purpose registers, segment registers, and EFLAGS for OS2KRNL.
+; CRITICAL: OS2KRNL invokes context hooks with CS=0168 (FLAT) but SS=16-bit stack (e.g. 1530)!
+; We MUST thunk SS:ESP to 32-bit flat (THUNK_TO_32) whenever SS != DOS32FLATDS so Watcom
+; 32-bit code (which uses EBP for flat pointers, assuming SS==DS==FLAT) never #SS-faults!
         align 4
         public _dd_hook_entry32
 _dd_hook_entry32 proc near
@@ -253,7 +256,21 @@ _dd_hook_entry32 proc near
         pushfd
         LOAD_FLAT_DS
         cld
+        mov     ax, ss
+        mov     bx, ds
+        cmp     ax, bx
+        je      short @@hk_flat
+        mov     esi, esp
+        and     sp, 0FFFCh
+        movzx   ebp, sp
+        THUNK_TO_32
         call    _dd_hook_c
+        THUNK_TO_16
+        mov     esp, esi
+        jmp     short @@hk_done
+@@hk_flat:
+        call    _dd_hook_c
+@@hk_done:
         popfd
         pop     gs
         pop     fs
