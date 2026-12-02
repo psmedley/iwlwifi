@@ -193,21 +193,33 @@ static txq_t  g_txq[NTXQ];
 static DMA    g_kw, g_sched, g_rbd, g_rbstat, g_bigcmd, g_respbuf, g_fwdma;
 USHORT g_cfg_mqbufs = 256;                      /* PROTOCOL.INI MQBUFS = 64 | 128 | 256                                           */
 USHORT g_mq_nbuf = RX_NBUF;                     /* receive buffers posted on the multi-queue families (what the memory allowed) */
-static ULONG  g_rxblk[MQ_NBUF / 16];            /* blocks of 64 KB, 16 buffers each (4 used on the older families, 16 on the multi-queue ones) */
+static DMA    g_rxblk[MQ_NBUF / 16];            /* blocks of 64 KB, 16 buffers each (flat va + phys) */
 static USHORT g_rxcur;
 static USHORT g_alloc_done;
 UCHAR FAR    *g_resp;
 USHORT        g_resp_len, g_resp_failed;
 
 ULONG iwl_rxbuf_phys(USHORT i);
-static ULONG rxbuf_phys(USHORT i)
+static USHORT rxbuf_idx(USHORT i)
 {
    if (g_cfg->family >= IWL_FAM_9000) {
       if (i >= g_mq_nbuf)
          i = 0;
    } else
       i &= (USHORT)(RX_NBUF - 1);
-   return g_rxblk[i >> 4] + (ULONG)((i & 15) << 12);
+   return i;
+}
+
+static ULONG rxbuf_phys(USHORT i)
+{
+   i = rxbuf_idx(i);
+   return g_rxblk[i >> 4].phys + (ULONG)((i & 15) << 12);
+}
+
+UCHAR *iwl_rxbuf_va(USHORT i)
+{
+   i = rxbuf_idx(i);
+   return g_rxblk[i >> 4].va + (ULONG)((i & 15) << 12);
 }
 
 ULONG iwl_rxbuf_phys(USHORT i)    { return rxbuf_phys(i); }
@@ -290,7 +302,7 @@ int iwl_trans_alloc(void)
       USHORT want = (USHORT)((g_cfg->family >= IWL_FAM_9000 ? g_cfg_mqbufs : RX_NBUF) / 16), got;
 
       for (got = 0; got < want; got++)
-         if ((g_rxblk[got] = dma_big_al(0x10000UL, 4096)) == 0UL)
+         if (dma_big_alloc(0x10000UL, 4096, &g_rxblk[got]) != 0)
             break;
       if (got < 4)
          return -5;
@@ -413,17 +425,16 @@ static void rx_init(void)
 /* One receive buffer: a sequence of packets, each { ULONG len_n_flags; cmd_hdr_t; data }, 64-byte aligned. */
 static void rx_buffer(USHORT i)
 {
-   USHORT sel, off = 0, plen, total;
+   USHORT off = 0, plen, total;
    UCHAR FAR *b, FAR *p;
    ULONG  lnf;
    USHORT code;
 
-   sel = scr_map(SCR_RX, rxbuf_phys(i), RBUF_SIZE);
-   if (!sel) {
+   b = iwl_rxbuf_va(i);
+   if (!b) {
       g_rx_bad++;
       return;
    }
-   b = (UCHAR FAR *)MAKEP(sel, 0);
    while (off + 8 <= RBUF_SIZE) {
       p = b + off;
       lnf = get32(p);

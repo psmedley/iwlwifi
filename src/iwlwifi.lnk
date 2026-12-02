@@ -10,7 +10,7 @@ system os2v2 physdevice
 name IWLWIFI.OS2
 option quiet,map=IWLWIFI.map,verbose,caseexact,int,tog,dosseg,eliminate,nodefaultlibs,alignment=16
 option modname='IWLWIFI'
-option description '@#IWLWIFI-OS2:0.0.2#@##1## 01 Dec 2026 21:35:00     ARCAOS-DEV::en:US:2:::@@Intel Wireless (iwlwifi mixed 16/32) PCIe WiFi driver for OS/2 and ArcaOS stage 1'
+option description '@#IWLWIFI-OS2:0.0.2#@##1## 02 Dec 2026 14:00:00     ARCAOS-DEV::en:US:2:::@@Intel Wireless (iwlwifi mixed 16/32) PCIe WiFi driver for OS/2 and ArcaOS'
 segment class 'DATA16' shared
 segment class 'DATA'   shared
 segment class 'CONST'  shared
@@ -45,9 +45,19 @@ file obj/rt32.obj
 file obj/strat.obj
 file obj/pci.obj
 file obj/mem.obj
+file obj/iwl_cfg.obj
+file obj/iwl_fw.obj
+file obj/iwl_trans.obj
+file obj/iwl_mvm.obj
+file obj/iwl_nvm.obj
+file obj/iwl_phydb.obj
+file obj/iwl_scan.obj
+file obj/iwl_agg.obj
+file obj/iwl_ctxt.obj
+file obj/iwl_gen2.obj
+file obj/iwl_mac.obj
+file obj/sta.obj
 file obj/ndis.obj
 file obj/genmac.obj
 file obj/dbg.obj
-file obj/iwl_cfg.obj
-file obj/stage1_stubs.obj
 file obj/end16.obj

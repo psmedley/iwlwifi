@@ -344,8 +344,7 @@ int    g_tx_last_rc;
 WORD __cdecl ndis_c_transmit(WORD protID, WORD reqHandle, FARPTR16 pTCBufferD_fp16)
 {
    struct TCBufferD tcb;
-   USHORT n = 0, i, k;
-   ULONG  fl;
+   USHORT n = 0, i, k, fl;
    int    r;
 
    (void)protID; (void)reqHandle;

@@ -29,7 +29,8 @@ static ULONG cfg_addr(USHORT bdf, UCHAR reg)
 
 static ULONG cfg_rd(USHORT bdf, UCHAR reg)
 {
-   ULONG fl, v;
+   USHORT fl;
+   ULONG  v;
 
    fl = rt_irq_save();
    dd_outpd(PCI_ADDR_PORT, cfg_addr(bdf, reg));
@@ -40,7 +41,7 @@ static ULONG cfg_rd(USHORT bdf, UCHAR reg)
 
 static void cfg_wr(USHORT bdf, UCHAR reg, ULONG v)
 {
-   ULONG fl;
+   USHORT fl;
 
    fl = rt_irq_save();
    dd_outpd(PCI_ADDR_PORT, cfg_addr(bdf, reg));

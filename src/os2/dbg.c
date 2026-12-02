@@ -272,10 +272,59 @@ static void build_status(void)
    ps(g_authorized ? " AUTHORIZED" : ""); ps(g_jht ? (g_j80 ? " VHT80" : (g_j40 ? " HT40" : " HT20")) : " legacy"); ps(" NSS="); ph(g_jnss, 1); ps(" SCO="); ph(g_jsco, 1);
    { USHORT q; ps(" BSSID="); for (q = 0; q < 6; q++) ph(g_jbssid[q], 2); ps(" rssi(256-dBm)="); ph((ULONG)(UCHAR)sta_rssi(), 2); }
    nl();
-   ps("SEC authmode="); ph(g_authmode, 8); ps(" encstat="); ph(g_encstat, 8); nl();
+   ps("SEC authmode="); ph(g_authmode, 8); ps(" encstat="); ph(g_encstat, 8); ps(" (a join needs 7/6 = WPA2-PSK CCMP, or 0 or 2 / 1 = open)"); nl();
+   {
+      extern ULONG g_seclog[12]; extern USHORT g_seclog_n;
+      USHORT k, m = g_seclog_n > 12 ? 12 : g_seclog_n;
+
+      ps("SECLOG (18 = auth mode, 05 = encryption, oldest first) n="); ph(g_seclog_n, 4);
+      for (k = 0; k < m; k++) { ps(" "); ph(g_seclog[(g_seclog_n > 12 ? g_seclog_n + k : k) % 12], 8); }
+      nl();
+   }
+   {
+      extern USHORT g_lost_reason; extern UCHAR g_lost_fc;
+      extern ULONG g_lost_ms, g_join_ms;
+
+      ps("LOST last deauth(C0)/disassoc(A0) from the AP: frame="); ph(g_lost_fc, 2); ps(" reason="); ph(g_lost_reason, 4);
+      ps(" ms_after_join="); ph(g_lost_ms - g_join_ms, 8); nl();
+   }
+   {
+      extern ULONG g_dlog_ms[8], g_join_ms;
+      extern UCHAR g_dlog_fc[8];
+      extern USHORT g_dlog_rs[8], g_dlog_n;
+      USHORT k, m = g_dlog_n > 8 ? 8 : g_dlog_n;
+
+      ps("DEAUTHLOG n="); ph(g_dlog_n, 4); ps(" fc/reason/ms (oldest first), now="); ph(dd_ms(), 8); ps(" lastjoin="); ph(g_join_ms, 8); ps(":");
+      for (k = 0; k < m; k++) {
+         USHORT j = (USHORT)((g_dlog_n > 8 ? g_dlog_n + k : k) & 7);
+
+         ps(" "); ph(g_dlog_fc[j], 2); ps("/"); ph(g_dlog_rs[j], 2); ps("/"); ph(g_dlog_ms[j], 8);
+      }
+      nl();
+   }
+   ps("WIDTH maxwidth="); ph(g_maxw, 1);
+   if (g_jnet) {
+      ps(" ap: vhtcaps="); ph(g_jnet->vht, 1); ps(" vht80="); ph(g_jnet->vhtw, 1); ps(" centre="); ph(g_jnet->vcf0, 2);
+      ps(" ht40="); ph(g_jnet->ht40, 1); ph(g_jnet->htw, 1); ps(" sco="); ph(g_jnet->sco, 1);
+      ps(" nvm80="); ph(hw_chan_vht80(g_jnet->ch), 1); ps(" nvm40="); ph(hw_chan_ht40(g_jnet->ch), 1);
+   }
+   nl();
+   ps("DATA rx="); ph(g_rx_data, 4); ps(" ndis="); ph(g_rx_ndis, 4); ps(" eapol="); ph(g_rx_eapol, 4);
+   ps(" nobuf="); ph(g_rx_nobuf, 4); ps(" drop="); for (i = 0; i < 8; i++) { ph(g_rx_drop[i], 4); ps(i < 7 ? "," : ""); }
+   ps(" 8023 rx="); ph(g_rx_8023, 4); ps(" 8023 tx="); ph(g_tx_8023, 4); ps(" tx="); ph(g_tx_data, 4); ps(" txbusy="); ph(g_tx_busy, 4); ps(" EAPOLQ="); ph(sta_eapol_count(), 2); nl();
    ps("NDIS reg="); ph(ndis_state(8), 1); ps(" status="); ph(ndis_state(0), 4); ps(" filter="); ph(ndis_state(1), 4);
    ps(" rxbufs="); ph(ndis_state(6), 2); ps(" txbuf="); ph(ndis_state(7), 1); ps(" tx="); ph(ndis_state(2), 4);
    ps(" txhw="); ph(ndis_state(3), 4); ps(" rx="); ph(ndis_state(4), 4); ps(" nobuf="); ph(ndis_state(5), 4); nl();
+   ps("MGMTRX(from the AP, subtype 0-15; 1 assoc resp, 11 auth, 12 deauth, 10 disassoc, 13 action)=");
+   for (i = 0; i < 16; i++) { ph(g_rx_mgmt[i], 2); ps(i < 15 ? "," : ""); }
+   nl();
+   ps("BA(rx aggregation) sessions="); ph(g_ba_started, 4); ps(" refused="); ph(g_ba_refused, 4); ps(" ended="); ph(g_ba_stopped, 4);
+   ps(" direct="); ph(g_ba_direct, 4); ps(" reordered="); ph(g_ba_rel, 4); ps(" old="); ph(g_ba_old, 4);
+   ps(" dup="); ph(g_ba_dup, 4); ps(" timeouts="); ph(g_ba_to, 4); ps(" maxheld="); ph(g_ba_max, 2);
+   ps(" refusedwhy(nobuf,hw)="); ph(g_ba_why_nobuf, 2); ps(","); ph(g_ba_why_hw, 2); nl();
+   ps("TXBA(tx aggregation) qosframes="); ph(g_tx_qos, 4); ps(" addba="); ph(g_atx_req, 4); { extern USHORT g_atx_txfail; ps(" (no slot: "); ph(g_atx_txfail, 4); ps(")"); } ps(" accepted="); ph(g_atx_ok, 4);
+   ps(" refused="); ph(g_atx_refused, 4); ps(" timeouts="); ph(g_atx_timeout, 4); ps(" delba="); ph(g_atx_delba, 4); nl();
+   { extern UCHAR g_addba_dump[33]; ps("ADDBAREQ "); for (i = 0; i < 33; i++) ph(g_addba_dump[i], 2); nl(); }
    ps("LAT irq2hook max="); ph(g_lat_max, 4); ps("ms n="); ph(g_lat_n, 4);
    ps(" avg="); ph(g_lat_n ? u32_div(g_lat_sum, g_lat_n) : 0, 4); ps("ms service busy total="); ph(g_busy_tot, 8);
    ps("ms worst-second="); ph(g_busy_max, 4); ps("ms hooks="); ph(g_hook_runs, 4); ps(" irqs="); ph(g_irq_count, 4); nl();

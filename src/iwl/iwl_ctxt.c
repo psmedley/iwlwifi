@@ -70,10 +70,10 @@ void iwl22_rx_init(void)
       put32(d + i * 8 + 4, 0UL);
    }
    for (i = 0; i < g_mq_nbuf; i++) {                       /* buffers the crashed firmware had filled still hold its packets: they would be read as new ones (stale 0203 / 0C00 answers) */
-      USHORT sel = scr_map(SCR_C, iwl_rxbuf_phys(i), 4096);
+      UCHAR *p = iwl_rxbuf_va(i);
 
-      if (sel)
-         fmemset((UCHAR FAR *)MAKEP(sel, 0), 0, 4096);
+      if (p)
+         fmemset(p, 0, 4096);
    }
    g_mq_wr = g_mq_nbuf;
    g_mq_wra = 0;
@@ -101,10 +101,10 @@ void iwl9_rx_init(void)
       put32(d + i * 8 + 4, 0UL);
    }
    for (i = 0; i < 4; i++) {                               /* the first buffers zeroed: any DMA write into them shows in the status */
-      USHORT sel = scr_map(SCR_C, iwl_rxbuf_phys(i), 4096);
+      UCHAR *p = iwl_rxbuf_va(i);
 
-      if (sel)
-         fmemset((UCHAR FAR *)MAKEP(sel, 0), 0, 4096);
+      if (p)
+         fmemset(p, 0, 4096);
    }
    g_mq_wr = g_mq_nbuf;
    g_mq_wra = g_mq_nbuf;
@@ -191,12 +191,11 @@ void iwl9_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), v
       ps(" stts="); ph(iwl_prph_rd(RFH_Q_URBD_STTS_WPTR), 8); ps(" want fbd="); ph(g_fbd.phys, 8); ps(" ubd="); ph(g_ubd.phys, 8);
       ps(" stts="); ph(iwl_rbstat_phys(), 8); nl();
       for (i = 0; i < 2; i++) {                             /* the first bytes of two receive buffers: did the device write anything? */
-         USHORT sel = scr_map(SCR_C, iwl_rxbuf_phys(i), 64);
-         UCHAR FAR *p = (UCHAR FAR *)MAKEP(sel, 0);
+         UCHAR *p = iwl_rxbuf_va(i);
          USHORT k;
 
          ps("RXBUF"); ph(i, 1); ps(" ");
-         if (!sel) { ps("unmapped"); nl(); continue; }
+         if (!p) { ps("unmapped"); nl(); continue; }
          for (k = 0; k < 24; k++)
             ph(p[k], 2);
          nl();

@@ -938,6 +938,7 @@ void   iwl9_rx_service(void);
 void   iwl9_rx_stop(void);
 void   iwl9_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), void (*nl)(void));
 ULONG  iwl_rxbuf_phys(USHORT i);
+UCHAR *iwl_rxbuf_va(USHORT i);
 void   iwl_rx_buffer(USHORT i);
 void   iwl_set_mask(ULONG m);
 ULONG  iwl_rbstat_phys(void);

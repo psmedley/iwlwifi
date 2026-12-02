@@ -16,9 +16,9 @@
 #define TFH_SIZE    256
 
 static DMA    g_ctx, g_cring;
-static ULONG  g_img_ph[UCODE_SECT_MAX];         /* firmware sections in DRAM: freed after ALIVE             */
+static DMA    g_img[UCODE_SECT_MAX];            /* firmware sections in DRAM: freed after ALIVE             */
 static USHORT g_img_n;
-static ULONG  g_pg_ph[UCODE_SECT_MAX];          /* paging sections: until the device is stopped             */
+static DMA    g_pg[UCODE_SECT_MAX];             /* paging sections: until the device is stopped             */
 static USHORT g_pg_n;
 USHORT g_ctx_lm, g_ctx_um, g_ctx_pg, g_ctx_fail;
 ULONG  g_ctx_bytes;
@@ -51,24 +51,21 @@ int iwl22_alloc(void)
 }
 
 /* One firmware section into DRAM (a contiguous block of its own); 0 = ok */
-static int sec_alloc(fwsect_t *s, ULONG FAR *ph)
+static int sec_alloc(fwsect_t *s, DMA *d)
 {
-   ULONG size = s->len ? s->len : 4UL, done = 0UL, p;
-   USHORT n, sel;
+   ULONG  size = s->len ? s->len : 4UL, done = 0UL;
+   USHORT n;
 
-   p = dma_big(size);
-   if (!p)
+   if (dma_big_alloc(size, 4096, d) != 0)
       return -1;
    while (done < s->len) {
       n = (s->len - done > 32768UL) ? 32768U : (USHORT)(s->len - done);
-      sel = scr_map(SCR_D, p + done, n);
-      if (!sel || blob_read(&g_fwblob, s->off + done, (UCHAR FAR *)MAKEP(sel, 0), n)) {
-         dd_dh_free_phys(p);
+      if (blob_read(&g_fwblob, s->off + done, d->va + done, n)) {
+         dma_big_free(d);
          return -2;
       }
       done += n;
    }
-   *ph = p;
    g_ctx_bytes += size;
    return 0;
 }
@@ -76,14 +73,14 @@ static int sec_alloc(fwsect_t *s, ULONG FAR *ph)
 void iwl22_free_images(void)                    /* after ALIVE: the device has taken its copy                */
 {
    while (g_img_n)
-      dd_dh_free_phys(g_img_ph[--g_img_n]);
+      dma_big_free(&g_img[--g_img_n]);
 }
 
 void iwl22_free_all(void)                       /* the device is stopped                                      */
 {
    iwl22_free_images();
    while (g_pg_n)
-      dd_dh_free_phys(g_pg_ph[--g_pg_n]);
+      dma_big_free(&g_pg[--g_pg_n]);
 }
 
 /* iwl_pcie_ctxt_info_init: build the structure, tell the device, set the CPU running */
@@ -93,7 +90,7 @@ int iwl22_boot(USHORT type)
    static ULONG offs[UCODE_SECT_MAX];
    UCHAR FAR *c;
    USHORT lm, um, pg, i, k;
-   static ULONG ph;
+   DMA    blk;
 
    iwl22_free_all();
    g_ctx_bytes = 0UL;
@@ -124,21 +121,21 @@ int iwl22_boot(USHORT type)
    put64(c + 48, g_cring.phys);                             /* hcmd_cfg: the command queue                          */
    c[56] = 2;                                              /* TFD_QUEUE_CB_SIZE(32) = log2(32) - 3                  */
    for (i = 0; i < lm; i++) {
-      if (sec_alloc(&im->sec[i], (ULONG FAR *)&ph)) { g_ctx_fail = (USHORT)(0x100 + i); iwl22_free_all(); return -2; }
-      g_img_ph[g_img_n++] = ph;
-      put64(c + 704 + i * 8, ph);                           /* dram.lmac_img[i]                                     */
+      if (sec_alloc(&im->sec[i], &blk)) { g_ctx_fail = (USHORT)(0x100 + i); iwl22_free_all(); return -2; }
+      g_img[g_img_n++] = blk;
+      put64(c + 704 + i * 8, blk.phys);                     /* dram.lmac_img[i]                                     */
    }
    for (i = 0; i < um; i++) {
       k = (USHORT)(lm + 1 + i);
-      if (sec_alloc(&im->sec[k], (ULONG FAR *)&ph)) { g_ctx_fail = (USHORT)(0x200 + i); iwl22_free_all(); return -3; }
-      g_img_ph[g_img_n++] = ph;
-      put64(c + 192 + i * 8, ph);                           /* dram.umac_img[i]                                     */
+      if (sec_alloc(&im->sec[k], &blk)) { g_ctx_fail = (USHORT)(0x200 + i); iwl22_free_all(); return -3; }
+      g_img[g_img_n++] = blk;
+      put64(c + 192 + i * 8, blk.phys);                     /* dram.umac_img[i]                                     */
    }
    for (i = 0; i < pg; i++) {
       k = (USHORT)(lm + um + 2 + i);
-      if (sec_alloc(&im->sec[k], (ULONG FAR *)&ph)) { g_ctx_fail = (USHORT)(0x300 + i); iwl22_free_all(); return -4; }
-      g_pg_ph[g_pg_n++] = ph;
-      put64(c + 1216 + i * 8, ph);                          /* dram.virtual_img[i]                                  */
+      if (sec_alloc(&im->sec[k], &blk)) { g_ctx_fail = (USHORT)(0x300 + i); iwl22_free_all(); return -4; }
+      g_pg[g_pg_n++] = blk;
+      put64(c + 1216 + i * 8, blk.phys);                    /* dram.virtual_img[i]                                  */
    }
    iwl_set_mask(CSR_INT_BIT_ALIVE | CSR_INT_BIT_FH_RX);     /* only the ALIVE interrupt and receive                 */
    iwl_wr(CSR_INT, 0xFFFFFFFFUL);

@@ -849,22 +849,27 @@ _rt_getif proc near
         ret
 _rt_getif endp
 
-; ULONG __cdecl rt_irq_save(void) (returns EFLAGS, disables interrupts)
+; USHORT __cdecl rt_irq_save(void) (returns low 16 bits of EFLAGS, disables interrupts)
         align 4
         public _rt_irq_save
 _rt_irq_save proc near
         pushfd
         pop     eax
         cli
+        and     eax, 0FFFFh
         ret
 _rt_irq_save endp
 
-; void __cdecl rt_irq_restore(ULONG flags)
+; void __cdecl rt_irq_restore(USHORT flags) (restores IF without touching upper EFLAGS/IOPL)
         align 4
         public _rt_irq_restore
 _rt_irq_restore proc near
-        push    dword ptr [esp + 4]
-        popfd
+        test    word ptr [esp + 4], 0200h
+        jz      short @@ir_keep_cli
+        sti
+        ret
+@@ir_keep_cli:
+        cli
         ret
 _rt_irq_restore endp
 

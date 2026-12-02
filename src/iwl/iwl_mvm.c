@@ -223,17 +223,8 @@ static int send_mcc(void)
 }
 
 /* ---- firmware paging (the CPU2 image lives in host memory; 8000 family) ------------------------------------ */
-static ULONG  g_pg_phys[NUM_OF_FW_PAGING_BLOCKS];
+static DMA    g_pg[NUM_OF_FW_PAGING_BLOCKS];
 static USHORT g_pg_nblk, g_pg_last;
-
-static int copy_to_phys(ULONG dst, ULONG src_off, USHORT n)
-{
-   USHORT s = scr_map(SCR_D, dst, n);
-
-   if (!s)
-      return -1;
-   return blob_read(&g_fwblob, src_off, (UCHAR FAR *)MAKEP(s, 0), n);
-}
 
 static int setup_paging(void)
 {
@@ -257,16 +248,16 @@ static int setup_paging(void)
    g_pg_last = (USHORT)(pages - ((g_pg_nblk - 1) << 3));
    if (g_pg_nblk + 1 > NUM_OF_FW_PAGING_BLOCKS)
       return -2;
-   if (!g_pg_phys[0]) {                            /* first bring-up: CSS block + paging blocks              */
-      if ((g_pg_phys[0] = dma_big_al((ULONG)FW_PAGING_SIZE, 4096)) == 0UL)
+   if (!g_pg[0].phys) {                            /* first bring-up: CSS block + paging blocks              */
+      if (dma_big_alloc((ULONG)FW_PAGING_SIZE, 4096, &g_pg[0]) != 0)
          return -3;
       for (i = 1; i <= g_pg_nblk; i++)
-         if ((g_pg_phys[i] = dma_big_al(PAGING_BLOCK_SIZE, 4096)) == 0UL)
+         if (dma_big_alloc(PAGING_BLOCK_SIZE, 4096, &g_pg[i]) != 0)
             return -3;
    }
    /* CSS: the section right after the separator */
-   if (copy_to_phys(g_pg_phys[0], im->sec[sec].off,
-                    (USHORT)(im->sec[sec].len < FW_PAGING_SIZE ? im->sec[sec].len : FW_PAGING_SIZE)))
+   if (blob_read(&g_fwblob, im->sec[sec].off, g_pg[0].va,
+                 (USHORT)(im->sec[sec].len < FW_PAGING_SIZE ? im->sec[sec].len : FW_PAGING_SIZE)))
       return -4;
    sec++;
    for (i = 1; i <= g_pg_nblk; i++) {
@@ -274,7 +265,7 @@ static int setup_paging(void)
 
       if (off + n > im->sec[sec].len)
          n = (USHORT)(im->sec[sec].len - off);
-      if (copy_to_phys(g_pg_phys[i], im->sec[sec].off + off, n))
+      if (blob_read(&g_fwblob, im->sec[sec].off + off, g_pg[i].va, n))
          return -4;
       off += n;
    }
@@ -283,7 +274,7 @@ static int setup_paging(void)
    put32((UCHAR FAR *)cmd + 4, (ULONG)BLOCK_2_EXP_SIZE);
    put32((UCHAR FAR *)cmd + 8, (ULONG)g_pg_nblk);
    for (i = 0; i <= g_pg_nblk; i++)
-      put32((UCHAR FAR *)cmd + 12 + i * 4, g_pg_phys[i] >> PAGE_2_EXP_SIZE);
+      put32((UCHAR FAR *)cmd + 12 + i * 4, g_pg[i].phys >> PAGE_2_EXP_SIZE);
    return iwl_cmd1(WIDE_ID(LONG_GROUP, CMD_FW_PAGING_BLOCK), (UCHAR FAR *)cmd, sizeof(cmd));
 }
 
