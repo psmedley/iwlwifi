@@ -22,6 +22,7 @@ USHORT g_ndis_rx_sel[4];
 USHORT g_scr_tx_sel;
 
 BLOB g_fwblob;
+BLOB g_pnvmblob;
 
 /* Allocate fixed (optionally physically contiguous) 32-bit flat memory with EARLYMEMINIT fallback */
 static int vmalloc_flat(ULONG size, ULONG extra_flags, void **out_va, ULONG *out_phys)

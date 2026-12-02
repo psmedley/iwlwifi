@@ -42,6 +42,11 @@ SIZE_IS(missed_beacons_notif_t, 20);
 SIZE_IS(error_resp_t, 20);
 SIZE_IS(temp_report_ths_cmd_t, 20);
 SIZE_IS(bt_coex_cmd_t, 8);
+SIZE_IS(rx_transfer_desc_t, 16);
+SIZE_IS(rx_completion_desc_t, 32);
+SIZE_IS(tx_cmd_gen3_t, 28);
+SIZE_IS(context_info_gen3_t, 104);
+SIZE_IS(prph_scratch_t, 1660);
 
 /* ---- family configurations --------------------------------------------------------------------------- */
 /* Only the 8000 family is driven by this build. The others are listed so that the driver can name what it
@@ -55,6 +60,12 @@ static const iwl_cfg_t cfg_3168 = { IWL_FAM_7000, IWL_NVM_SDP, 0, 0, 16384U, "iw
 static const iwl_cfg_t cfg_9560 = { IWL_FAM_9000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-9000-pu-b0-jf-b0-46.ucode", 1 };   /* CNVi, "Jefferson Peak" radio */
 static const iwl_cfg_t cfg_9560_x = { IWL_FAM_9000, IWL_NVM_EXT, 0, 0, 32768U, "iwlwifi-9000-pu-b0-jf-b0-46.ucode", 1 };
 static const iwl_cfg_t cfg_ax200 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-cc-a0-77.ucode", 0 };   /* firmware 77 (the file Linux 6.x and OpenBSD iwx use); firmware 50 still works: the command layouts follow the versions the file announces */
+static const iwl_cfg_t cfg_ax201_500 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-hr-b0-77.ucode", 1, (char *)0, 0, 1, 0, 500 };     /* CNVi: A0F0, 02F0, 06F0 */
+static const iwl_cfg_t cfg_ax201_1820 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-hr-b0-77.ucode", 1, (char *)0, 0, 3, 0, 1820 };   /* CNVi: 34F0, 3DF0, 4DF0 */
+static const iwl_cfg_t cfg_ax201_12000 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-hr-b0-77.ucode", 1, (char *)0, 0, 2, 1, 12000 }; /* CNVi: 43F0 */
+static const iwl_cfg_t cfg_ax210_ty = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-ty-a0-gf-a0-77.ucode", 0, "iwlwifi-ty-a0-gf-a0.pnvm", 0, 0, 0, 0 };
+static const iwl_cfg_t cfg_ax210_so = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-gf-a0-77.ucode", 0, "iwlwifi-so-a0-gf-a0.pnvm", 0, 0, 0, 0 };
+static const iwl_cfg_t cfg_ax211_imr = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-gf-a0-77.ucode", 1, "iwlwifi-so-a0-gf-a0.pnvm", 1, 2, 1, 12000 };
 static const iwl_cfg_t cfg_9260 = { IWL_FAM_9000, IWL_NVM_EXT, 0, 0, 32768U, "iwlwifi-9260-th-b0-jf-b0-46.ucode" };
 
 static const iwl_dev_t g_devs[] = {
@@ -76,13 +87,26 @@ static const iwl_dev_t g_devs[] = {
    { 0x24FB, 0xFFFF, &cfg_3168, "Intel(R) Wireless 3168 (not supported yet)" },
    /* 9000 family: not driven yet (multi-queue receive) */
    { 0x2526, 0xFFFF, &cfg_9260, "Intel(R) Wireless-AC 9260 (not supported yet)" },
-   /* 22000 family: stage 1 (boot to ALIVE) only */
+   /* 22000 / AX210 families */
    { 0x2723, 0xFFFF, &cfg_ax200, "Intel(R) Wi-Fi 6 AX200 (scan only)" },
+   { 0xA0F0, 0xFFFF, &cfg_ax201_500, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
+   { 0x02F0, 0xFFFF, &cfg_ax201_500, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
+   { 0x06F0, 0xFFFF, &cfg_ax201_500, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
+   { 0x34F0, 0xFFFF, &cfg_ax201_1820, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
+   { 0x3DF0, 0xFFFF, &cfg_ax201_1820, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
+   { 0x4DF0, 0xFFFF, &cfg_ax201_1820, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
+   { 0x43F0, 0xFFFF, &cfg_ax201_12000, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
+   { 0x2725, 0x0090, &cfg_ax210_so, "Intel(R) Wi-Fi 6E AX210 (So/GF, experimental)" },
+   { 0x2725, 0xFFFF, &cfg_ax210_ty, "Intel(R) Wi-Fi 6E AX210 (experimental)" },
+   { 0x51F0, 0xFFFF, &cfg_ax210_so, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
+   { 0x51F1, 0xFFFF, &cfg_ax211_imr, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
+   { 0x54F0, 0xFFFF, &cfg_ax210_so, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
+   { 0x7A70, 0xFFFF, &cfg_ax211_imr, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
+   { 0x7AF0, 0xFFFF, &cfg_ax210_so, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
    { 0xA370, 0x4030, &cfg_9560, "Intel(R) Wireless-AC 9560 160MHz (experimental)" },
    { 0xA370, 0xFFFF, &cfg_9560, "Intel(R) Wireless-AC 9560 CNVi (experimental)" },   /* Cannon Lake PCH CNVi */
    { 0x9DF0, 0xFFFF, &cfg_9560_x, "Intel(R) Wireless-AC 9560 CNVi (not supported yet)" },
    { 0x31DC, 0xFFFF, &cfg_9560_x, "Intel(R) Wireless-AC 9560 CNVi (not supported yet)" },
-   { 0x02F0, 0xFFFF, &cfg_9560_x, "Intel(R) Wireless-AC 9560 CNVi (not supported yet)" },
 };
 #define NDEVS (sizeof(g_devs) / sizeof(g_devs[0]))
 
@@ -131,12 +155,35 @@ char *hw_fw_name(void)
    return g_cfg ? g_cfg->fw : "iwlwifi-8000C-36.ucode";
 }
 
+char *hw_pnvm_name(void)
+{
+   return g_cfg ? g_cfg->pnvm : (char *)0;
+}
+
 /* An iwlwifi .ucode file in the TLV format starts with a zero ULONG and the magic "IWL\n". */
 int hw_fw_is_mine(UCHAR FAR *h, USHORT n)
 {
    if (n < 8)
       return 0;
    return h[0] == 0 && h[1] == 0 && h[2] == 0 && h[3] == 0 && h[4] == 'I' && h[5] == 'W' && h[6] == 'L' && h[7] == '\n';
+}
+
+/* A .pnvm file is a raw TLV stream starting with UCODE_TLV_PNVM_SKU (64, len 12), HW_TYPE (58), or PNVM_VERSION (62). */
+int hw_pnvm_is_mine(UCHAR FAR *h, USHORT n)
+{
+   ULONG t, l;
+
+   if (n < 8)
+      return 0;
+   t = get32(h);
+   l = get32(h + 4);
+   if (t == UCODE_TLV_PNVM_SKU && l == 12UL)
+      return 1;
+   if (t == UCODE_TLV_HW_TYPE && l >= 4UL && l <= 64UL)
+      return 1;
+   if (t == UCODE_TLV_PNVM_VERSION && l == 4UL)
+      return 1;
+   return 0;
 }
 
 UCHAR hw_vendor_oui(USHORT i)

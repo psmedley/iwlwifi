@@ -223,7 +223,7 @@ static int binding(ULONG action)
    c.phy = ID_AND_COLOR(0, 0);
    c.lmac_id = (g_jch > 14 && FW_CAPA(CAPA_CDB_SUPPORT)) ? 1UL : 0UL;
    rc = iwl_cmd_status(CMD_BINDING_CONTEXT, (UCHAR FAR *)&c,
-                       (USHORT)((FW_CAPA(CAPA_BINDING_CDB_SUPPORT) || g_cfg->family == IWL_FAM_22000) ? sizeof(c) : 24), &st);
+                       (USHORT)((FW_CAPA(CAPA_BINDING_CDB_SUPPORT) || IWL_IS_GEN2(g_cfg->family)) ? sizeof(c) : 24), &st);
    return (rc == 0 && st != 0UL) ? -10 : rc;
 }
 
@@ -264,7 +264,7 @@ static int add_sta(USHORT update)
       c.tid_disable_tx = 0;
       c.modify_mask &= (USHORT)~STA_MODIFY_TID_DISABLE_TX;
    }
-   if (g_cfg->family == IWL_FAM_22000) {           /* gen2: the queue is created by SCD_QUEUE_CFG, so no queue mask; the TIDs stay disabled for aggregation (all ones, as Linux) until a BA agreement exists */
+   if (IWL_IS_GEN2(g_cfg->family)) {              /* gen2/gen3: the queue is created by SCD_QUEUE_CFG, so no queue mask; the TIDs stay disabled for aggregation (all ones, as Linux) until a BA agreement exists */
       c.tfd_queue_msk = 0;
       c.modify_mask &= (USHORT)~STA_MODIFY_QUEUES;
    }
@@ -445,7 +445,7 @@ static int lq_send(USHORT r, USHORT async)
    int    i, lowest = -1;
    UCHAR  hi = (UCHAR)(g_jch > 14);
 
-   if (g_cfg->family == IWL_FAM_22000)             /* the rate goes into every TX command instead              */
+   if (IWL_IS_GEN2(g_cfg->family))                /* the rate goes into every TX command instead              */
       return 0;
 
    for (i = 0; i < 12; i++)                        /* the rest of the table: the lowest basic rate              */
@@ -594,7 +594,7 @@ int hw_join_prepare(net_t *n)
    if (!g_hw_ready)
       return -1;
    scan_rates((UCHAR FAR *)n->ie + 12, (USHORT)(n->ielen > 12 ? n->ielen - 12 : 0), hi);
-   if (iwl_send_phy_ctxt((USHORT)((g_cfg->family == IWL_FAM_22000 && !g_phy_on) ? FW_CTXT_ACTION_ADD : FW_CTXT_ACTION_MODIFY), n->ch, 1, 1, 0, 0))
+   if (iwl_send_phy_ctxt((USHORT)((IWL_IS_GEN2(g_cfg->family) && !g_phy_on) ? FW_CTXT_ACTION_ADD : FW_CTXT_ACTION_MODIFY), n->ch, 1, 1, 0, 0))
       return -2;
    g_phy_on = 1;
    if (mac_ctxt(FW_CTXT_ACTION_ADD, 0))
@@ -607,7 +607,7 @@ int hw_join_prepare(net_t *n)
       return -5;
    g_sta_on = 1;
    g_pn_lo = 0;
-   if (g_cfg->family == IWL_FAM_22000 && iwl22_dataq_create(STATION_ID))
+   if (IWL_IS_GEN2(g_cfg->family) && iwl22_dataq_create(STATION_ID))
       return -6;
    /* stay on the channel for association: up to about one second (Linux uses up to 1000 TU here) */
    if (time_event(1, 1000, (USHORT)(g_jbcn / 2)) == 0)
@@ -703,7 +703,7 @@ int hw_join_complete(void)
    g_assoc_on = 1;
    if (iwl_send_sf(SF_FULL_ON, 1) || allow_mcast() || iwl_send_power() || send_mac_power() || iwl_send_quota(1))
       return -4;
-   if (g_cfg->family == IWL_FAM_22000) {
+   if (IWL_IS_GEN2(g_cfg->family)) {
       if (g_ax_tlc) {
          g_lad_n = 0;                              /* the firmware scales the rate; no host ladder           */
          if (send_tlc())
@@ -727,7 +727,7 @@ int hw_join_complete(void)
 void hw_leave(void)
 {
    txa_reset();
-   if (g_cfg->family == IWL_FAM_22000) {          /* a clean restart instead of the removal commands */
+   if (IWL_IS_GEN2(g_cfg->family)) {              /* a clean restart instead of the removal commands */
       hw_ax200_reset();
       return;
    }
@@ -742,7 +742,7 @@ void hw_leave(void)
       g_te_on = 0;
    }
    if (g_sta_on) {
-      if (g_cfg->family == IWL_FAM_22000) {        /* iwx: flush the station's transmit path first; the queue goes with the station (no explicit queue removal for this API) */
+      if (IWL_IS_GEN2(g_cfg->family)) {           /* iwx: flush the station's transmit path first; the queue goes with the station (no explicit queue removal for this API) */
          static UCHAR fl[8];
 
          fmemset((UCHAR FAR *)fl, 0, sizeof(fl));
@@ -752,7 +752,7 @@ void hw_leave(void)
          iwl_cmd1(0x1E, (UCHAR FAR *)fl, 8);       /* TXPATH_FLUSH                                               */
       }
       rm_sta();
-      if (g_cfg->family == IWL_FAM_22000)
+      if (IWL_IS_GEN2(g_cfg->family))
          iwl22_dataq_destroy(STATION_ID);
       g_sta_on = 0;
    }
@@ -764,7 +764,7 @@ void hw_leave(void)
       mac_ctxt(FW_CTXT_ACTION_REMOVE, 0);
       g_mac_on = 0;
    }
-   if (g_cfg->family == IWL_FAM_22000) {          /* iwx_deauth: the PHY context is removed with the link */
+   if (IWL_IS_GEN2(g_cfg->family)) {              /* iwx_deauth: the PHY context is removed with the link */
       iwl_send_phy_ctxt((USHORT)FW_CTXT_ACTION_REMOVE, g_nvm_nchan ? g_nvm_chan[0] : 1, 1, 1, 0, 0);
       g_phy_on = 0;
    } else
@@ -813,7 +813,7 @@ static int ba_cmd(UCHAR tid, USHORT ssn, USHORT win, USHORT start)
 
 int hw_ba_start(UCHAR tid, USHORT ssn, USHORT win)
 {
-   if (g_cfg->family == IWL_FAM_22000 && g_ax_ba != 1)   /* AX200: receive block-ack sessions unless PROTOCOL.INI AX200BA = 0 */
+   if (IWL_IS_GEN2(g_cfg->family) && g_ax_ba != 1)   /* AX200/AX210: receive block-ack sessions unless PROTOCOL.INI AX200BA = 0 */
       return -1;
    return ba_cmd(tid, ssn, win, 1);
 }
@@ -844,8 +844,8 @@ static int sta_key(UCHAR FAR *key, USHORT pairwise, UCHAR idx, USHORT remove)
    }
    fmemset((UCHAR FAR *)&c, 0, sizeof(c));
    c.sta_id = STATION_ID;
-   c.key_offset = (UCHAR)(pairwise ? 0 : (g_cfg->family == IWL_FAM_22000 ? 2 : 1 + (idx & 3)));   /* AX200: the group key at offset 2 (at offset 1 the firmware died about a second after the join) */
-   if (!pairwise && g_cfg->family == IWL_FAM_22000 && g_ax_gtk == 1)
+   c.key_offset = (UCHAR)(pairwise ? 0 : (IWL_IS_GEN2(g_cfg->family) ? 2 : 1 + (idx & 3)));   /* AX200/AX210: the group key at offset 2 (at offset 1 the firmware died about a second after the join) */
+   if (!pairwise && IWL_IS_GEN2(g_cfg->family) && g_ax_gtk == 1)
       c.key_offset = 1;                            /* AX200GTK = 1: the old offset */
    c.key_flags = (USHORT)(STA_KEY_FLG_WEP_KEY_MAP | ((USHORT)(pairwise ? 0 : (idx & 3)) << STA_KEY_FLG_KEYID_POS));
    if (remove)
@@ -856,7 +856,7 @@ static int sta_key(UCHAR FAR *key, USHORT pairwise, UCHAR idx, USHORT remove)
    }
    if (!pairwise)
       c.key_flags |= STA_KEY_MULTICAST;
-   if (!pairwise && g_cfg->family == IWL_FAM_22000 && g_ax_gtk == 3)
+   if (!pairwise && IWL_IS_GEN2(g_cfg->family) && g_ax_gtk == 3)
       c.key_flags &= (USHORT)~STA_KEY_FLG_WEP_KEY_MAP;   /* AX200GTK = 3: experiment, without the 'key map' bit */
    rc = iwl_cmd_status(CMD_ADD_STA_KEY, (UCHAR FAR *)&c, (USHORT)(FW_API(API_TKIP_MIC_KEYS) ? 76 : 64), &st);
    if (rc == 0 && (st & 0xFFUL) != ADD_STA_SUCCESS)
@@ -866,7 +866,7 @@ static int sta_key(UCHAR FAR *key, USHORT pairwise, UCHAR idx, USHORT remove)
 
 int hw_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx)
 {
-   if (g_cfg->family == IWL_FAM_22000 && !pairwise && g_ax_gtk == 0)   /* experiment AX200GTK = 0: the group key is not installed (the firmware died 1.2 s after the join) */
+   if (IWL_IS_GEN2(g_cfg->family) && !pairwise && g_ax_gtk == 0)   /* experiment AX200GTK = 0: the group key is not installed (the firmware died 1.2 s after the join) */
       return 0;
    if (klen != 16 || !g_sta_on)
       return -1;
@@ -891,6 +891,13 @@ int hw_key_clear(USHORT pairwise, UCHAR idx)
  * the 802.11 header; the payload (CCMP header + body) at offset 256. */
 
 USHORT g_txlog[16][2], g_txlog_n, g_ba22_n;
+UCHAR  g_addba_txr[48];
+USHORT g_addba_txr_n, g_addba_tx_qid, g_addba_tx_idx, g_addba_tx_pend;
+ULONG  g_addba_tx_fl, g_addba_tx_rate;
+/* Raw Action frame capture in iwl_rx_mpdu_mq (before CRC/decrypt/SA filtering):
+ * [0..1]=bc, [2..3]=st, [4]=mac_flags2, [5]=fc0, [6]=fc1, [7..12]=SA, [13..21]=body(9B) */
+UCHAR  g_rxact[8][22];
+USHORT g_rxact_n;
 static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT protect, USHORT mgmt);
 
 static int tx_frame(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT protect, USHORT mgmt)
@@ -937,41 +944,63 @@ static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT 
       hdr[23] = (UCHAR)(sn >> 4);
    }
    pad = (USHORT)((4 - (hlen & 3)) & 3);
-   if (g_cfg->family == IWL_FAM_22000 && qos && !g_ax_qos) {   /* plain data frames: the firmware cannot make an A-MPDU of them (it did, without a BA agreement, and then died) */
+   if (IWL_IS_GEN2(g_cfg->family) && qos && !g_ax_qos) {   /* plain data frames: the firmware cannot make an A-MPDU of them (it did, without a BA agreement, and then died) */
       hdr[0] = (UCHAR)(hdr[0] & 0x7F);              /* QoS data (subtype 8) -> data (subtype 0): the header loses its QoS control field */
       hlen = 24;
       pad = 0;
    }
-   if (g_cfg->family == IWL_FAM_22000) {           /* gen2 TX_CMD (v7): cmd header 4, len 2, offload 2, flags 4, dram info 8, rate 4, then the 802.11 header */
+   if (IWL_IS_GEN2(g_cfg->family)) {               /* gen2 TX_CMD (v7/v9, 24B) or AX210 gen3 TX_CMD (v8/v10, 32B) */
       ULONG rate = g_mgmt_rate;
+      USHORT offl = (USHORT)(((hlen / 2) << 8) | (pad ? 0x2000 : 0));
+      USHORT hdroff = (USHORT)(IWL_IS_AX210(g_cfg->family) ? 32 : 24);
 
-      cmdlen = (USHORT)(24 + hlen + pad);
+      cmdlen = (USHORT)(hdroff + hlen + pad);
       fmemset(s, 0, cmdlen);
       s[0] = CMD_TX;
       s[2] = (UCHAR)idx;
       s[3] = (UCHAR)iwl_txq_qid(qi);
       put16(s + 4, (USHORT)(hlen + blen));
-      put16(s + 6, (USHORT)(((hlen / 2) << 8) | (pad ? 0x2000 : 0)));
       fl = protect ? 0UL : 2UL;                    /* ENCRYPT_DIS unless the hardware encrypts (it adds the CCMP header)  */
-      if (mgmt)
-         fl |= 1UL;                                /* CMD_RATE: the rate of this command                      */
-      else if (g_ax_tlc)
-         rate = 0UL;                               /* data: the firmware's rate scaling (TLC) chooses        */
-      else {
-         fl |= 1UL;
-         if (blen >= 8 && body[6] == 0x88 && body[7] == 0x8E)
-            rate = g_mgmt_rate;                    /* AX200TLC=0: EAPOL at the lowest rate, as the firmware would */
+      if (mgmt) {
+         fl |= 4UL;                                /* HIGH_PRI: management frame (Linux iwl_mvm_set_tx_params) */
+         if (!g_assoc_on || !g_ax_tlc)
+            fl |= 1UL;                             /* CMD_RATE before TLC is configured (auth / assoc)        */
          else
+            rate = 0UL;                            /* let firmware TLC pick rate/retries once associated      */
+      } else if (g_ax_tlc) {
+         if (!protect)
+            fl |= 4UL;                             /* HIGH_PRI: EAPOL handshake frames                        */
+         rate = 0UL;                               /* data: the firmware's rate scaling (TLC) chooses        */
+      } else {
+         fl |= 1UL;
+         if (blen >= 8 && body[6] == 0x88 && body[7] == 0x8E) {
+            fl |= 4UL;
+            rate = g_mgmt_rate;                    /* AX200TLC=0: EAPOL at the lowest rate, as the firmware would */
+         } else
             rate = rs_rate();                      /* AX200TLC=0: the host's ladder                          */
       }
-      put32(s + 8, fl);
-      put32(s + 20, rate);
-      fmemcpy(s + 24, hdr, hlen);
+      if (IWL_IS_AX210(g_cfg->family)) {           /* tx_cmd_gen3: len@4(2), flags@6(2), offload@8(4), dram@12(8), rate@20(4), ttl@24(8), hdr@32 */
+         put16(s + 6, (USHORT)fl);
+         put32(s + 8, (ULONG)offl);
+         put32(s + 20, rate);
+      } else {                                     /* tx_cmd_gen2: len@4(2), offload@6(2), flags@8(4), dram@12(8), rate@20(4), hdr@24 */
+         put16(s + 6, offl);
+         put32(s + 8, fl);
+         put32(s + 20, rate);
+      }
+      fmemcpy(s + hdroff, hdr, hlen);
       fmemcpy(s + 256, body, blen);
+      if (mgmt && blen >= 2 && body[0] == 3 && body[1] == 0) {
+         g_addba_tx_qid = iwl_txq_qid(qi);
+         g_addba_tx_idx = idx;
+         g_addba_tx_fl = fl;
+         g_addba_tx_rate = rate;
+         g_addba_tx_pend = 1;
+      }
       g_txlog[g_txlog_n & 15][0] = (USHORT)((idx << 8) | hdr[0]);   /* TXLOG: ring index, frame control, length, kind */
       g_txlog[g_txlog_n & 15][1] = (USHORT)(hlen + blen);
       g_txlog_n++;
-      return iwl_txq_kick(qi, idx, cmdlen, blen, (USHORT)(hlen + blen), 1);
+      return iwl_txq_kick(qi, idx, cmdlen, blen, (USHORT)(hlen + blen + 4 + (protect ? 16 : 0)), 1);
    }
    cmdlen = (USHORT)(4 + sizeof(tx_cmd_t) + hlen + pad);
    fmemset(s, 0, cmdlen);
@@ -1068,11 +1097,16 @@ void iwl22_ba_notif(UCHAR FAR *p, USHORT len)
 
 void iwl_tx_done(UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
 {
-   USHORT st, stoff = (USHORT)(g_cfg->family == IWL_FAM_22000 ? 40 : 36);   /* TX_RSP v6 has a longer fixed part */
+   USHORT st, stoff = (USHORT)(IWL_IS_GEN2(g_cfg->family) ? 40 : 36);   /* TX_RSP v6/v7 has a longer fixed part */
 
    if (len < stoff + 4)
       return;
-   if (g_cfg->family == IWL_FAM_22000) {           /* new TX API: the response carries the ring index up to which the frames are done (SSN); an A-MPDU is released by its block ack */
+   if (IWL_IS_GEN2(g_cfg->family)) {               /* new TX API: the response carries the ring index up to which the frames are done (SSN); an A-MPDU is released by its block ack */
+      if (g_addba_tx_pend && (USHORT)(qid & 0x7F) == g_addba_tx_qid && (USHORT)idx == g_addba_tx_idx) {
+         fmemcpy((UCHAR FAR *)g_addba_txr, p, len < 48 ? len : 48);
+         g_addba_txr_n++;
+         g_addba_tx_pend = 0;
+      }
       fmemcpy((UCHAR FAR *)g_txr_dump, p, len < 48 ? len : 48);
       st = (USHORT)(get16(p + stoff) & TX_STATUS_MSK);
       g_tx_last_st = get16(p + stoff);
@@ -1153,24 +1187,44 @@ static USHORT rx_hdrlen(UCHAR FAR *f)
    return n;
 }
 
-/* Multi-queue receive (9000 family): REPLY_RX_MPDU carries struct iwl_rx_mpdu_desc (48 bytes) before the frame:
- * mpdu_len @0, mac_flags2 @3 (0x20: two pad bytes after the header, 0x40: A-MSDU), status @12 (1 CRC ok, 2 overrun ok,
- * 0x40 MIC ok, 0x700 security type, 0x800 decrypted), rate @28, energy A/B @32/33, channel @34, gp2 @36. */
+/* Multi-queue receive (9000/22000: 48B v1 desc; AX210: 64B v3 desc):
+ * Common header: mpdu_len @0, mac_flags2 @3 (0x20 pad, 0x40 A-MSDU), status @12.
+ * v1 (9000/22000): rate @28, energy A/B @32/33, channel @34, gp2 @36, frame @48.
+ * v3 (AX210):      rate @36, energy A/B @40/41, channel @42, gp2 @44, frame @64. */
 UCHAR g_rxd[2][72];                              /* the first bad (0) and good (1) multi-queue descriptor + frame start */
 UCHAR g_rxd_set[2];
 
 void iwl_rx_mpdu_mq(UCHAR FAR *p, USHORT len)
 {
+   USHORT dsz = (USHORT)(IWL_IS_AX210(g_cfg->family) ? 64 : 48);
    USHORT bc, st, fl = 0, hl, i;
    int    a, b, r;
    UCHAR FAR *f;
 
-   if (len < 48 + 24)
+   if (len < dsz + 24)
       return;
    bc = get16(p);
    st = get16(p + 12);
-   if (bc < 24 || (ULONG)48 + (ULONG)bc > (ULONG)len)
+   if (bc < 24 || (ULONG)dsz + (ULONG)bc > (ULONG)len)
       return;
+   if (p[dsz] == 0xD0 || p[dsz] == 0xE0) {         /* raw Action / Action-No-Ack capture before any filtering */
+      UCHAR *ra = g_rxact[g_rxact_n & 7];
+      USHORT boff = (USHORT)(24 + ((p[3] & 0x20) ? 2 : 0));
+      USHORT bl = (bc > boff) ? (USHORT)(bc - boff) : 0;
+
+      if (bl > 9)
+         bl = 9;
+      rt_setmem((PVOID)ra, 0, 22);
+      put16((UCHAR FAR *)ra + 0, bc);
+      put16((UCHAR FAR *)ra + 2, st);
+      ra[4] = p[3];
+      ra[5] = p[dsz];
+      ra[6] = p[dsz + 1];
+      fmemcpy((UCHAR FAR *)ra + 7, p + dsz + 10, 6);
+      if (bl)
+         fmemcpy((UCHAR FAR *)ra + 13, p + dsz + boff, bl);
+      g_rxact_n++;
+   }
    g_rx_mpdu++;
    {
       USHORT w = (USHORT)((!(st & 0x0001) || !(st & 0x0002)) ? 0 : 1);
@@ -1184,7 +1238,7 @@ void iwl_rx_mpdu_mq(UCHAR FAR *p, USHORT len)
       g_rx_crc++;
       return;
    }
-   f = p + 48;
+   f = p + dsz;
    if (p[3] & 0x20) {                              /* remove the padding that follows the header (and the CCMP header) */
       hl = rx_hdrlen(f);
       if ((st & 0x0700) == 0x0200)
@@ -1205,12 +1259,21 @@ void iwl_rx_mpdu_mq(UCHAR FAR *p, USHORT len)
       if (g_rx_lnf & 0x04000000UL)                 /* FH_RSCSR_RADA_EN: the hardware removed the MIC (Linux RX_FLAG_MIC_STRIPPED) */
          fl |= RXF_MIC_STRIPPED;
    }
-   a = p[32];
-   b = p[33];
-   a = a ? -a : -256;
-   b = b ? -b : -256;
-   r = a > b ? a : b;
-   sta_rx_frame(f, bc, p[34], (short)r, fl, get32(p + 36));
+   if (IWL_IS_AX210(g_cfg->family)) {
+      a = p[40];
+      b = p[41];
+      a = a ? -a : -256;
+      b = b ? -b : -256;
+      r = a > b ? a : b;
+      sta_rx_frame(f, bc, p[42], (short)r, fl, get32(p + 44));
+   } else {
+      a = p[32];
+      b = p[33];
+      a = a ? -a : -256;
+      b = b ? -b : -256;
+      r = a > b ? a : b;
+      sta_rx_frame(f, bc, p[34], (short)r, fl, get32(p + 36));
+   }
 }
 
 /* REPLY_RX_MPDU: { USHORT byte_count; USHORT reserved; frame[byte_count]; ULONG status } */

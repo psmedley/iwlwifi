@@ -20,7 +20,9 @@ struct net_s;
 int    hw_pci_match(USHORT ven, USHORT dev, USHORT subven, USHORT subdev); /* INIT: 1 = this back end drives it */
 char  *hw_name(void);                           /* the adapter's name (after a match)                        */
 char  *hw_fw_name(void);                        /* the firmware file the device needs                        */
+char  *hw_pnvm_name(void);                      /* external PNVM file (AX210/AX211), or NULL if none         */
 int    hw_fw_is_mine(UCHAR FAR *head, USHORT n);   /* the first bytes of a file written to the device: 1 = firmware */
+int    hw_pnvm_is_mine(UCHAR FAR *head, USHORT n); /* the first bytes of a file written to the device: 1 = PNVM     */
 UCHAR  hw_vendor_oui(USHORT i);                 /* OID_GEN_VENDOR_ID bytes 0..2                              */
 
 /* ---- state ---------------------------------------------------------------------------------------- */

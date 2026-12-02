@@ -477,7 +477,7 @@ void dd_genmac_ioctl(RP_GENIOCTL *rp)
          rp->rph.Status |= STDON | STERR | ERROR_I24_GEN_FAILURE;
          return;
       }
-      if (!g_hw_ready && !g_hw_failed && g_fwblob.done)
+      if (!g_hw_ready && !g_hw_failed && g_fwblob.done && (!hw_pnvm_name() || g_pnvmblob.done))
          hw_up();
       if (g_hw_ready) {
          hw_service();

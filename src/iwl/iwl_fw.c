@@ -190,12 +190,20 @@ int iwl_fw_parse(void)
             }
          }
          break;
+      case UCODE_TLV_IML:                         /* AX210 image loader: copied into DMA at CSR_IML_DATA_ADDR */
+         g_fw.iml_off = pos;
+         g_fw.iml_len = tlen;
+         break;
+      case UCODE_TLV_PNVM_DATA:                   /* embedded PNVM TLV stream (optional in newer images)     */
+         g_fw.pnvm_off = pos;
+         g_fw.pnvm_len = tlen;
+         break;
       default:                                    /* everything else (debug, WoWLAN, ...) is not needed      */
          break;
       }
       pos += (tlen + 3) & ~3UL;
    }
-   if (!g_fw.img[UCODE_REGULAR].nsec || (!g_fw.img[UCODE_INIT].nsec && (!g_cfg || g_cfg->family != IWL_FAM_22000))) {   /* the 22000 family has one image */
+   if (!g_fw.img[UCODE_REGULAR].nsec || (!g_fw.img[UCODE_INIT].nsec && (!g_cfg || !IWL_IS_GEN2(g_cfg->family)))) {   /* the 22000/AX210 families have one unified image */
       dd_err("firmware file has no INIT or runtime image", (ULONG)g_fw.img[UCODE_INIT].nsec);
       return -5;
    }

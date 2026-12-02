@@ -107,6 +107,7 @@ typedef struct {
    UCHAR *blk[BLOB_MAXBLK];
 } BLOB;
 extern BLOB g_fwblob;
+extern BLOB g_pnvmblob;
 int    blob_write(BLOB *b, ULONG src_phys, USHORT n);
 int    blob_read(BLOB *b, ULONG off, UCHAR *dst, USHORT n);
 ULONG  blob_rd32(BLOB *b, ULONG off);

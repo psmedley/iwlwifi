@@ -63,6 +63,7 @@ void dd_err(const char *what, ULONG v)
 /* ---- upload / command stream -------------------------------------------------------- */
 #define K_NONE  0
 #define K_FW    1
+#define K_PNVM  2
 #define K_TEXT  3
 
 static USHORT g_wr_sfn = 0xFFFF, g_wr_kind, g_wr_err;
@@ -141,7 +142,15 @@ void dd_dev_close(USHORT sfn)
       th32(g_fwblob.len);
       tstr(g_wr_err ? " FAILED]" : " loaded]");
       tnl();
-      if (!g_wr_err && !g_hw_ready && !g_hw_failed)
+      if (!g_wr_err && !g_hw_ready && !g_hw_failed && (!hw_pnvm_name() || g_pnvmblob.done))
+         hw_up();
+   } else if (g_wr_kind == K_PNVM) {
+      g_pnvmblob.done = (USHORT)(g_wr_err ? 0 : 1);
+      tstr("[pnvm ");
+      th32(g_pnvmblob.len);
+      tstr(g_wr_err ? " FAILED]" : " loaded]");
+      tnl();
+      if (!g_wr_err && !g_hw_ready && !g_hw_failed && g_fwblob.done)
          hw_up();
    } else if (g_wr_kind == K_TEXT && g_cmdn) {
       g_cmd[g_cmdn] = 0;
@@ -174,17 +183,20 @@ void dd_dev_write(USHORT sfn, ULONG phys, USHORT n)
          rt_movmem(head, va, k);
          phys_iounmap(va);
       }
-      g_wr_kind = hw_fw_is_mine(head, k) ? K_FW : K_TEXT;
-      if (g_wr_kind == K_FW) {
+      g_wr_kind = hw_fw_is_mine(head, k) ? K_FW : (hw_pnvm_is_mine(head, k) ? K_PNVM : K_TEXT);
+      if (g_wr_kind == K_FW || g_wr_kind == K_PNVM) {
          if (g_hw_ready) {
             tstr("[upload ignored: the adapter is running]");
             g_wr_err = 1;
          } else
-            blob_reset(&g_fwblob);
+            blob_reset(g_wr_kind == K_FW ? &g_fwblob : &g_pnvmblob);
       }
    }
    if (g_wr_kind == K_FW) {
       if (!g_wr_err && blob_write(&g_fwblob, phys, n))
+         g_wr_err = 1;
+   } else if (g_wr_kind == K_PNVM) {
+      if (!g_wr_err && blob_write(&g_pnvmblob, phys, n))
          g_wr_err = 1;
    } else {
       va = (UCHAR *)phys_ioremap(phys, n);
@@ -247,6 +259,10 @@ static void build_status(void)
    ps(" SUB="); ph(g_pci_subven, 4); ps(":"); ph(g_pci_subdev, 4);
    ps(" REV="); ph(g_pci_rev, 2); ps(" IRQ="); ph(g_pci_irq, 2); ps(" BAR0="); ph(g_bar0, 8); nl();
    ps("FWFILE="); ps(hw_fw_name()); ps(" LEN="); ph(g_fwblob.len, 8); ps(g_fwblob.done ? " loaded" : " missing"); nl();
+   if (hw_pnvm_name() || g_pnvmblob.len) {
+      ps("PNVMFILE="); ps(hw_pnvm_name() ? hw_pnvm_name() : "(none)");
+      ps(" LEN="); ph(g_pnvmblob.len, 8); ps(g_pnvmblob.done ? " loaded" : " missing"); nl();
+   }
    ps("STATE="); ph(g_hw_state, 4); ps(g_hw_ready ? " READY" : (g_hw_failed ? " FAILED" : " DOWN")); nl();
    ps("MAC=");
    for (i = 0; i < 6; i++) { ph(g_mymac[i], 2); if (i < 5) ps(":"); }

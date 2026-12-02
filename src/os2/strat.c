@@ -217,6 +217,8 @@ void __cdecl rt_init32_done(void)
                    : DRV_NAME ": NDIS MAC not registered (no [" DRV_NIF "] in PROTOCOL.INI?).");
       say(DRV_NAME ": GenMAC device WRND32$. Copy the firmware file to it at boot:");
       say(hw_fw_name());
+      if (hw_pnvm_name())
+         say(hw_pnvm_name());
    }
    if (g_opt_w)
       say(DRV_NAME ": the boot pauses 30 seconds after all drivers are loaded.");

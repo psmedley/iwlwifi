@@ -32,17 +32,23 @@ USHORT g_mq_bad, g_mq_bufs;
 
 int iwl9_alloc(void)
 {
-   if (dma_get_al(MQ_N * 8, 4096, &g_fbd) || dma_get_al(MQ_N * 4, 4096, &g_ubd))
+   USHORT fsz = (USHORT)(IWL_IS_AX210(g_cfg->family) ? (MQ_N * 16) : (MQ_N * 8));
+   USHORT usz = (USHORT)(IWL_IS_AX210(g_cfg->family) ? (MQ_N * 32) : (MQ_N * 4));
+
+   if (dma_get_al(fsz, 4096, &g_fbd) || dma_get_al(usz, 4096, &g_ubd))
       return -1;
    return 0;
 }
 
 void iwl9_reset(void)
 {
+   USHORT fsz = (USHORT)(IWL_IS_AX210(g_cfg->family) ? (MQ_N * 16) : (MQ_N * 8));
+   USHORT usz = (USHORT)(IWL_IS_AX210(g_cfg->family) ? (MQ_N * 32) : (MQ_N * 4));
+
    if (g_fbd.phys == 0UL)
       return;
-   fmemset(DPTR(g_fbd), 0, MQ_N * 8);
-   fmemset(DPTR(g_ubd), 0, MQ_N * 4);
+   fmemset(DPTR(g_fbd), 0, fsz);
+   fmemset(DPTR(g_ubd), 0, usz);
    g_mq_rd = g_mq_wr = g_mq_wra = 0;
 }
 
@@ -65,9 +71,21 @@ void iwl22_rx_init(void)
    iwl9_reset();
    fmemset(iwl_rbstat_ptr(), 0, 16);
    d = DPTR(g_fbd);
-   for (i = 0; i < g_mq_nbuf; i++) {
-      put32(d + i * 8, iwl_rxbuf_phys(i) | (ULONG)(i + 1));
-      put32(d + i * 8 + 4, 0UL);
+   if (IWL_IS_AX210(g_cfg->family)) {
+      for (i = 0; i < g_mq_nbuf; i++) {
+         UCHAR FAR *e = d + i * 16;
+
+         put16(e + 0, (USHORT)(i + 1));           /* rx_transfer_desc_t.rbid (1-based)                     */
+         put16(e + 2, 0);
+         put32(e + 4, 0UL);
+         put32(e + 8, iwl_rxbuf_phys(i));         /* addr_lo                                               */
+         put32(e + 12, 0UL);                      /* addr_hi                                               */
+      }
+   } else {
+      for (i = 0; i < g_mq_nbuf; i++) {
+         put32(d + i * 8, iwl_rxbuf_phys(i) | (ULONG)(i + 1));
+         put32(d + i * 8 + 4, 0UL);
+      }
    }
    for (i = 0; i < g_mq_nbuf; i++) {                       /* buffers the crashed firmware had filled still hold its packets: they would be read as new ones (stale 0203 / 0C00 answers) */
       UCHAR *p = iwl_rxbuf_va(i);
@@ -96,9 +114,21 @@ void iwl9_rx_init(void)
    iwl9_reset();
    fmemset(iwl_rbstat_ptr(), 0, 16);
    d = DPTR(g_fbd);
-   for (i = 0; i < g_mq_nbuf; i++) {
-      put32(d + i * 8, iwl_rxbuf_phys(i) | (ULONG)(i + 1));
-      put32(d + i * 8 + 4, 0UL);
+   if (IWL_IS_AX210(g_cfg->family)) {
+      for (i = 0; i < g_mq_nbuf; i++) {
+         UCHAR FAR *e = d + i * 16;
+
+         put16(e + 0, (USHORT)(i + 1));           /* rx_transfer_desc_t.rbid (1-based)                     */
+         put16(e + 2, 0);
+         put32(e + 4, 0UL);
+         put32(e + 8, iwl_rxbuf_phys(i));         /* addr_lo                                               */
+         put32(e + 12, 0UL);                      /* addr_hi                                               */
+      }
+   } else {
+      for (i = 0; i < g_mq_nbuf; i++) {
+         put32(d + i * 8, iwl_rxbuf_phys(i) | (ULONG)(i + 1));
+         put32(d + i * 8 + 4, 0UL);
+      }
    }
    for (i = 0; i < 4; i++) {                               /* the first buffers zeroed: any DMA write into them shows in the status */
       UCHAR *p = iwl_rxbuf_va(i);
@@ -139,7 +169,10 @@ void iwl9_rx_service(void)
       return;
    while (g_mq_rd != hw) {
       u = DPTR(g_ubd);
-      vid = (USHORT)(get32(u + g_mq_rd * 4) & 0x0FFFUL);
+      if (IWL_IS_AX210(g_cfg->family))
+         vid = get16(u + g_mq_rd * 32 + 4);       /* rx_completion_desc_t.rbid                             */
+      else
+         vid = (USHORT)(get32(u + g_mq_rd * 4) & 0x0FFFUL);
       g_mq_rd = (USHORT)((g_mq_rd + 1) & (MQ_N - 1));
       if (vid == 0 || vid > g_mq_nbuf) {
          g_mq_bad++;                                        /* never expected: that buffer stays lost                */
@@ -148,8 +181,18 @@ void iwl9_rx_service(void)
       }
       iwl_rx_buffer((USHORT)(vid - 1));
       f = DPTR(g_fbd);
-      put32(f + g_mq_wr * 8, iwl_rxbuf_phys((USHORT)(vid - 1)) | (ULONG)vid);
-      put32(f + g_mq_wr * 8 + 4, 0UL);
+      if (IWL_IS_AX210(g_cfg->family)) {
+         UCHAR FAR *e = f + g_mq_wr * 16;
+
+         put16(e + 0, vid);
+         put16(e + 2, 0);
+         put32(e + 4, 0UL);
+         put32(e + 8, iwl_rxbuf_phys((USHORT)(vid - 1)));
+         put32(e + 12, 0UL);
+      } else {
+         put32(f + g_mq_wr * 8, iwl_rxbuf_phys((USHORT)(vid - 1)) | (ULONG)vid);
+         put32(f + g_mq_wr * 8 + 4, 0UL);
+      }
       g_mq_wr = (USHORT)((g_mq_wr + 1) & (MQ_N - 1));
    }
    if ((USHORT)(g_mq_wr & ~7) != g_mq_wra) {                /* the device is told in multiples of 8                  */
@@ -160,8 +203,19 @@ void iwl9_rx_service(void)
 
 void iwl9_rx_stop(void)
 {
+   USHORT n;
+
    if (g_fbd.phys == 0UL)
       return;
+   if (IWL_IS_AX210(g_cfg->family)) {
+      iwl_umac_prph_wr(RFH_RXF_DMA_CFG_GEN3, 0UL);
+      for (n = 0; n < 1000; n++) {
+         if (iwl_umac_prph_rd(RFH_GEN_STATUS_GEN3) & 0x20000000UL)   /* RXF_DMA_IDLE */
+            break;
+         dd_iodelay(10);
+      }
+      return;
+   }
    iwl_prph_wr(RFH_RXF_DMA_CFG, 0UL);
    iwl_prph_wr(RFH_RXF_RXQ_ACTIVE, 0UL);
 }
@@ -177,19 +231,27 @@ void iwl9_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), v
    }
    nl();
    if (g_fw_error || g_hw_failed) {                          /* did the device consume receive buffers or write anything? */
-      ps("RFH dmacfg="); ph(iwl_prph_rd(RFH_RXF_DMA_CFG), 8); ps(" gen="); ph(iwl_prph_rd(RFH_GEN_CFG), 8);
-      ps(" active="); ph(iwl_prph_rd(RFH_RXF_RXQ_ACTIVE), 8); ps(" frb_w="); ph(iwl_prph_rd(RFH_Q_FRBDCB_WIDX), 4);
-      ps(" frb_r="); ph(iwl_prph_rd(0xA080C0UL), 4); ps(" urb_w="); ph(iwl_prph_rd(RFH_Q_URBDCB_WIDX), 4);
-      ps(" stts="); ph(get32(iwl_rbstat_ptr()), 8); ps(" used0="); ph(get32(DPTR(g_ubd)), 8); nl();
-      ps("CHICK="); ph(iwl_prph_rd(0xA05C00UL), 8); ps(" DRV_GP1="); ph(iwl_rd(0x054), 8); ps(" DRV_GP2="); ph(iwl_rd(0x060), 8);
-      ps(" MBOX="); ph(iwl_rd(0x088), 8); ps(" FHINT="); ph(iwl_rd(0x010), 8); nl();
-      ps("RFHST gen="); ph(iwl_prph_rd(0xA09808UL), 8); ps(" rbd0="); ph(iwl_prph_rd(0xA08300UL), 8);
-      ps(","); ph(iwl_prph_rd(0xA08304UL), 8); ps(" rbd1="); ph(iwl_prph_rd(0xA08308UL), 8);
-      ps(" orb="); ph(iwl_prph_rd(0xA08280UL), 8); ps(" vaid="); ph(iwl_prph_rd(0xA081C0UL), 8);
-      ps(" sbcpu1="); ph(iwl_prph_rd(0xA01E30UL), 8); nl();
-      ps("RFHREGS fbd="); ph(iwl_prph_rd(RFH_Q_FRBDCB_BA_LSB), 8); ps(" ubd="); ph(iwl_prph_rd(RFH_Q_URBDCB_BA_LSB), 8);
-      ps(" stts="); ph(iwl_prph_rd(RFH_Q_URBD_STTS_WPTR), 8); ps(" want fbd="); ph(g_fbd.phys, 8); ps(" ubd="); ph(g_ubd.phys, 8);
-      ps(" stts="); ph(iwl_rbstat_phys(), 8); nl();
+      if (IWL_IS_AX210(g_cfg->family)) {
+         ps("RFH3 dmacfg="); ph(iwl_umac_prph_rd(RFH_RXF_DMA_CFG_GEN3), 8);
+         ps(" genst="); ph(iwl_umac_prph_rd(RFH_GEN_STATUS_GEN3), 8);
+         ps(" chick="); ph(iwl_umac_prph_rd(0xA05C00UL), 8);
+         ps(" stts="); ph(get32(iwl_rbstat_ptr()), 8);
+         ps(" used0="); ph(get32(DPTR(g_ubd) + 4), 8); nl();
+      } else {
+         ps("RFH dmacfg="); ph(iwl_prph_rd(RFH_RXF_DMA_CFG), 8); ps(" gen="); ph(iwl_prph_rd(RFH_GEN_CFG), 8);
+         ps(" active="); ph(iwl_prph_rd(RFH_RXF_RXQ_ACTIVE), 8); ps(" frb_w="); ph(iwl_prph_rd(RFH_Q_FRBDCB_WIDX), 4);
+         ps(" frb_r="); ph(iwl_prph_rd(0xA080C0UL), 4); ps(" urb_w="); ph(iwl_prph_rd(RFH_Q_URBDCB_WIDX), 4);
+         ps(" stts="); ph(get32(iwl_rbstat_ptr()), 8); ps(" used0="); ph(get32(DPTR(g_ubd)), 8); nl();
+         ps("CHICK="); ph(iwl_prph_rd(0xA05C00UL), 8); ps(" DRV_GP1="); ph(iwl_rd(0x054), 8); ps(" DRV_GP2="); ph(iwl_rd(0x060), 8);
+         ps(" MBOX="); ph(iwl_rd(0x088), 8); ps(" FHINT="); ph(iwl_rd(0x010), 8); nl();
+         ps("RFHST gen="); ph(iwl_prph_rd(0xA09808UL), 8); ps(" rbd0="); ph(iwl_prph_rd(0xA08300UL), 8);
+         ps(","); ph(iwl_prph_rd(0xA08304UL), 8); ps(" rbd1="); ph(iwl_prph_rd(0xA08308UL), 8);
+         ps(" orb="); ph(iwl_prph_rd(0xA08280UL), 8); ps(" vaid="); ph(iwl_prph_rd(0xA081C0UL), 8);
+         ps(" sbcpu1="); ph(iwl_prph_rd(0xA01E30UL), 8); nl();
+         ps("RFHREGS fbd="); ph(iwl_prph_rd(RFH_Q_FRBDCB_BA_LSB), 8); ps(" ubd="); ph(iwl_prph_rd(RFH_Q_URBDCB_BA_LSB), 8);
+         ps(" stts="); ph(iwl_prph_rd(RFH_Q_URBD_STTS_WPTR), 8); ps(" want fbd="); ph(g_fbd.phys, 8); ps(" ubd="); ph(g_ubd.phys, 8);
+         ps(" stts="); ph(iwl_rbstat_phys(), 8); nl();
+      }
       for (i = 0; i < 2; i++) {                             /* the first bytes of two receive buffers: did the device write anything? */
          UCHAR *p = iwl_rxbuf_va(i);
          USHORT k;
