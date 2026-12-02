@@ -166,6 +166,7 @@ extern USHORT __cdecl dd_irq_offset(void);
 extern USHORT __cdecl dd_dh_setirq(USHORT handler, USHORT irq, USHORT shared);
 extern void   __cdecl dd_dh_unsetirq(USHORT irq);
 extern void   __cdecl dd_dh_eoi(USHORT irq);
+extern void  *__cdecl rt_virt16_to_lin(FARPTR16 fp16);
 extern USHORT __cdecl rt_dh_alloc_gdt16(USHORT count);
 extern USHORT __cdecl rt_dh_phys_to_gdt(ULONG phys, USHORT len, USHORT sel);
 extern USHORT __cdecl rt_dh_lin_to_gdt(USHORT sel, ULONG lin, ULONG size);

@@ -137,18 +137,19 @@ void __cdecl rt_init32(FARPTR16 rp_fp16, USHORT data16_sel, USHORT off_init16, U
 
    tcom_always('I'); tcom_always('0');
    g_data16_sel = data16_sel;
-   g_init16 = (INIT16_SHARED *)KernSelToFlat(MAKE_FP16(data16_sel, off_init16));
+   g_init16 = (INIT16_SHARED *)rt_virt16_to_lin(MAKE_FP16(data16_sel, off_init16));
    ndis_setup_16(data16_sel, off_ndis16);
 
    if (lock_segments32()) {
       say(DRV_NAME ": could not be loaded: KernVMLock failed on 32-bit segments.");
-      g_init16->init_rc = STDON | STERR | ERROR_I24_GEN_FAILURE;
+      if (g_init16)
+         g_init16->init_rc = STDON | STERR | ERROR_I24_GEN_FAILURE;
       return;
    }
 
-   rp = (RP_INIT *)KernSelToFlat(rp_fp16);
+   rp = (RP_INIT *)rt_virt16_to_lin(rp_fp16);
    if (rp && FP16_VALID(rp->Args))
-      args = (const char *)KernSelToFlat(rp->Args);
+      args = (const char *)rt_virt16_to_lin(rp->Args);
    parse_args(args);
    if (rp)
       rp->Data1 = 0;
@@ -237,7 +238,7 @@ static void rt_initdone(RPH *rp)
 /* ---- 32-bit post-INIT strategy routine (called from startup16.asm -> STRATEGY32_) ---- */
 USHORT __cdecl rt_strategy32(FARPTR16 rp_fp16)
 {
-   RPH *rp = (RPH *)KernSelToFlat(rp_fp16);
+   RPH *rp = (RPH *)rt_virt16_to_lin(rp_fp16);
 
    if (!rp)
       return STDON | STERR | ERROR_I24_GEN_FAILURE;

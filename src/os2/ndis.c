@@ -49,7 +49,7 @@ void ndis_setup_16(USHORT data16_sel, USHORT off_ndis16)
    USHORT i;
 
    g_ndis16_fp16 = MAKE_FP16(data16_sel, off_ndis16);
-   g_ndis16      = (struct ndis16_shared *)KernSelToFlat(g_ndis16_fp16);
+   g_ndis16      = (struct ndis16_shared *)rt_virt16_to_lin(g_ndis16_fp16);
    if (g_ndis16)
       g_ndis16->cct.moduleDS = data16_sel;
    for (i = 0; i < RXP_N; i++)
@@ -267,15 +267,15 @@ WORD __cdecl ndis_c_sysreq(DWORD param1, DWORD param2, WORD param3, WORD opcode)
       return NDIS_ALREADY_STARTED;
 
    ndis_bufs();
-   pcct = (struct CommonChars *)KernSelToFlat(param1);
+   pcct = (struct CommonChars *)rt_virt16_to_lin(param1);
    if (!pcct || !FP16_VALID(pcct->pLowDisp))
       return NDIS_INVALID_PARAMETER;
    gProtCCT = *pcct;
-   pldt = (struct ProtLowerDisp *)KernSelToFlat(gProtCCT.pLowDisp);
+   pldt = (struct ProtLowerDisp *)rt_virt16_to_lin(gProtCCT.pLowDisp);
    if (!pldt)
       return NDIS_INVALID_PARAMETER;
    gProtLDT = *pldt;
-   pout = (FARPTR16 *)KernSelToFlat(param2);
+   pout = (FARPTR16 *)rt_virt16_to_lin(param2);
    if (!pout)
       return NDIS_INVALID_PARAMETER;
    *pout = g_ndis16_fp16;                       /* 16:16 pointer to DATA16:gCCT */

@@ -612,6 +612,34 @@ _rt_dh_phys_to_gdt proc near
         ret
 _rt_dh_phys_to_gdt endp
 
+; void * __cdecl rt_virt16_to_lin(FARPTR16 fp16)                          DevHlp 5Bh
+; Converts ANY valid 16:16 GDT or LDT selector:offset to a 0:32 flat linear address.
+; Returns NULL (0) on failure. Valid at Init, Task, and Interrupt time.
+        align 4
+        public _rt_virt16_to_lin
+_rt_virt16_to_lin proc near
+        push    ebp
+        mov     ebp, esp
+        push    ebx
+        push    esi
+        push    edi
+        mov     eax, dword ptr [ebp + 8]
+        movzx   esi, ax                 ; ESI = 16-bit offset (zero-extended to 32-bit)
+        shr     eax, 16                 ; AX  = 16-bit selector
+        mov     dl, 5Bh
+        call    DevHlp
+        jc      short @@vl_bad
+        jmp     short @@vl_out
+@@vl_bad:
+        xor     eax, eax
+@@vl_out:
+        pop     edi
+        pop     esi
+        pop     ebx
+        pop     ebp
+        ret
+_rt_virt16_to_lin endp
+
 ; USHORT __cdecl rt_dh_lin_to_gdt(USHORT sel, ULONG lin, ULONG size)      DevHlp 5Ch
         align 4
         public _rt_dh_lin_to_gdt
