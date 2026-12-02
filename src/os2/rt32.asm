@@ -498,11 +498,13 @@ thunk1632_devhelp:
 DevHlp endp
 
 ; USHORT __cdecl dd_irq_offset(void): 16-bit offset of CODE16:irq_entry_16 for DevHlp_SetIRQ
+; MUST use 16-bit "mov ax, offset" (LX 16-bit offset fixup src=0x05); a 32-bit "mov eax, offset"
+; generates a 32-bit flat linear fixup (src=0x07) whose low 16 bits include the object base!
         align 4
         public _dd_irq_offset
 _dd_irq_offset proc near
-        mov     eax, offset CODE16:irq_entry_16
-        and     eax, 0FFFFh
+        xor     eax, eax
+        mov     ax, offset CODE16:irq_entry_16
         ret
 _dd_irq_offset endp
 
@@ -574,6 +576,7 @@ _dd_dh_eoi endp
 
 ; USHORT __cdecl rt_dh_alloc_gdt16(USHORT count)                          DevHlp 2Dh
 ; Allocates 'count' (<= 16) GDT selectors into DATA16:init16_gdt_sels. Returns 0 = ok.
+; MUST use 16-bit "mov di, offset" (LX 16-bit offset fixup src=0x05), never 32-bit "mov edi, offset".
         align 4
         public _rt_dh_alloc_gdt16
 _rt_dh_alloc_gdt16 proc near
@@ -582,8 +585,8 @@ _rt_dh_alloc_gdt16 proc near
         push    ebx
         push    esi
         push    edi
-        mov     edi, offset DATA16:init16_gdt_sels
-        and     edi, 0FFFFh
+        xor     edi, edi
+        mov     di, offset DATA16:init16_gdt_sels
         movzx   ecx, word ptr [ebp + 8]
         mov     edx, 2Dh
         call    DevHlp
