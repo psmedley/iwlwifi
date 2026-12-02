@@ -236,53 +236,72 @@ static void rt_initdone(RPH *rp)
 }
 
 /* ---- 32-bit post-INIT strategy routine (called from startup16.asm -> STRATEGY32_) ---- */
+/* Reads/writes the 16:16 request packet directly via copy_from_sel16/copy_to_sel16 so
+ * runtime strategy requests (OPEN/CLOSE/READ/WRITE/GENIOCTL) NEVER call 16-bit DevHlp. */
 USHORT __cdecl rt_strategy32(FARPTR16 rp_fp16)
 {
-   RPH *rp = (RPH *)rt_virt16_to_lin(rp_fp16);
+   USHORT sel = FP16_SEL(rp_fp16);
+   USHORT off = FP16_OFF(rp_fp16);
+   union {
+      RPH          rph;
+      RP_OPENCLOSE oc;
+      RP_RW        rw;
+      RP_GENIOCTL  io;
+   } rp;
 
-   if (!rp)
+   if (!FP16_VALID(rp_fp16))
       return STDON | STERR | ERROR_I24_GEN_FAILURE;
 
-   rp->Status = 0;
+   copy_from_sel16(&rp.rph, sel, off, (USHORT)sizeof(RPH));
+   rp.rph.Status = 0;
 
-   switch (rp->Cmd) {
+   switch (rp.rph.Cmd) {
    case CMD_INITCOMPLETE:
-      rt_initdone(rp);
+      rt_initdone(&rp.rph);
       break;
    case CMD_OPEN:
-      dd_dev_open(((RP_OPENCLOSE *)rp)->sfn);
-      rp->Status |= STDON;
+      copy_from_sel16(&rp.oc, sel, off, (USHORT)sizeof(RP_OPENCLOSE));
+      rp.rph.Status = 0;
+      dd_dev_open(rp.oc.sfn);
+      rp.rph.Status |= STDON;
       break;
    case CMD_CLOSE:
-      dd_dev_close(((RP_OPENCLOSE *)rp)->sfn);
-      rp->Status |= STDON;
+      copy_from_sel16(&rp.oc, sel, off, (USHORT)sizeof(RP_OPENCLOSE));
+      rp.rph.Status = 0;
+      dd_dev_close(rp.oc.sfn);
+      rp.rph.Status |= STDON;
       break;
-   case CMD_WRITE: {
-      RP_RW *rw = (RP_RW *)rp;
-
-      dd_dev_write(rw->sfn, rw->Xfer, rw->Count);
-      rp->Status |= STDON;
+   case CMD_WRITE:
+      copy_from_sel16(&rp.rw, sel, off, (USHORT)sizeof(RP_RW));
+      rp.rph.Status = 0;
+      dd_dev_write(rp.rw.sfn, rp.rw.Xfer, rp.rw.Count);
+      rp.rph.Status |= STDON;
       break;
-   }
    case CMD_READ: {
-      RP_RW *rw = (RP_RW *)rp;
+      USHORT cnt;
 
-      rw->Count = dd_dev_read(rw->sfn, rw->Xfer, rw->Count);
-      rp->Status |= STDON;
+      copy_from_sel16(&rp.rw, sel, off, (USHORT)sizeof(RP_RW));
+      rp.rph.Status = 0;
+      cnt = dd_dev_read(rp.rw.sfn, rp.rw.Xfer, rp.rw.Count);
+      /* Write updated Count back to caller's 16:16 RP_RW (offset 18: after RPH(13)+Media(1)+Xfer(4)) */
+      copy_to_sel16(sel, (USHORT)(off + 18), &cnt, (USHORT)sizeof(cnt));
+      rp.rph.Status |= STDON;
       break;
    }
    case CMD_GENIOCTL:
-      dd_genmac_ioctl((RP_GENIOCTL *)rp);
-      rp->Status |= STDON;
+      copy_from_sel16(&rp.io, sel, off, (USHORT)sizeof(RP_GENIOCTL));
+      rp.rph.Status = 0;
+      dd_genmac_ioctl(&rp.io);
+      rp.rph.Status |= STDON;
       break;
    case CMD_SHUTDOWN:
       dd_shutdown();
-      rp->Status |= STDON;
+      rp.rph.Status |= STDON;
       break;
    default:
-      rp->Status |= STDON;
+      rp.rph.Status |= STDON;
       break;
    }
 
-   return rp->Status;
+   return rp.rph.Status;
 }

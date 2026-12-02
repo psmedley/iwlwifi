@@ -27,6 +27,8 @@ import KernBlock               KEE.30
 import KernWakeup              KEE.31
 import KernThunkStackTo16      KEE.40
 import KernThunkStackTo32      KEE.41
+import KernSerialize16BitDD    KEE.42
+import KernUnserialize16BitDD  KEE.43
 import KernArmHook             KEE.44
 import KernAllocateContextHook KEE.45
 import KernCopyIn              KEE.50

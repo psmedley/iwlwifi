@@ -60,6 +60,8 @@ extern APIRET __syscall KernBlock(unsigned long id, unsigned long timeout, unsig
                                   void *ptr, unsigned long *retdata);
 extern APIRET __syscall KernWakeup(unsigned long id, unsigned long flags, unsigned long *ptr,
                                    unsigned long retdata);
+extern void   __syscall KernSerialize16BitDD(void);
+extern void   __syscall KernUnserialize16BitDD(void);
 extern void   __syscall KernArmHook(unsigned long hook, unsigned long data);
 extern APIRET __syscall KernAllocateContextHook(void *pfHandler, unsigned long flags,
                                                 unsigned long *pHook);

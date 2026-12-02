@@ -17,11 +17,11 @@
         include segments.inc
 
 ; Device header attributes and capabilities
+; Note: bit 14 (0x4000) is DEV_IDC (IDC entry point), NOT IOCTL; keep it clear since IDC = 0.
 ATTR_CHAR         equ 08000h
-ATTR_IOCTL        equ 04000h
 ATTR_OPENCLOSE    equ 00800h
 ATTR_LEVEL3       equ 00180h
-ATTR_DRV          equ ATTR_CHAR + ATTR_IOCTL + ATTR_OPENCLOSE + ATTR_LEVEL3
+ATTR_DRV          equ ATTR_CHAR + ATTR_OPENCLOSE + ATTR_LEVEL3
 
 CAP_IOCTL2        equ 00001h
 CAP_16MB          equ 00002h
@@ -153,6 +153,7 @@ help_stub_strategy proc far
 
         mov     ax, DATA16
         mov     ds, ax
+        movzx   ebp, bp
 
         movzx   eax, byte ptr es:[bx + RP_CMD]
         cmp     eax, CMD_INIT
@@ -226,6 +227,7 @@ wrnd_stub_strategy proc far
 
         mov     ax, DATA16
         mov     ds, ax
+        movzx   ebp, bp
 
         movzx   eax, byte ptr es:[bx + RP_CMD]
         cmp     eax, CMD_INIT
@@ -384,24 +386,36 @@ device_init proc near
 device_init endp
 
 ; ---- 16-bit IRQ handler stub (registered with DevHlp_SetIRQ) -----------------------------
-; Calls 32-bit IRQ32_, which preserves all registers and returns CF=0 (ours) / CF=1 (not ours).
+; Aligns 16-bit SP to 4 bytes and clears EBP[31:16] for KernThunkStackTo32, while
+; preserving Carry Flag (CF=0 ours, CF=1 not ours) across pop/leave/retf.
         align 2
         public irq_entry_16
 irq_entry_16 proc far
+        enter   0, 0
+        and     sp, 0FFFCh
+        push    ebp
+        movzx   ebp, bp
         call    far ptr FLAT:IRQ32_
+        pop     ebp
+        leave
         retf
 irq_entry_16 endp
 
 ; ---- DevHlp 32->16 trampoline ------------------------------------------------------------
 ; Entered via far jmp from CODE32:DevHlp with stack already thunked to 16-bit.
+; Loads both DS and ES with DATA16 so 16-bit OS2KRNL DevHlp never sees flat 32-bit ES (0160).
 ; Preserves all DevHlp input/output registers and Carry Flag.
         align 2
         public thunk3216_devhelp
 thunk3216_devhelp:
         push    ds
+        push    es
         push    DATA16
         pop     ds
+        push    DATA16
+        pop     es
         call    dword ptr DevHelpInit
+        pop     es
         pop     ds
         jmp     far ptr FLAT:thunk1632_devhelp
 

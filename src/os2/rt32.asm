@@ -103,6 +103,7 @@ CODE32 segment
         extrn _rt_init32_done    : near
         extrn _rt_strategy32     : near
         extrn _dd_irq_c          : near
+        extrn _dd_hook_c         : near
         extrn _ndis_c_sysreq     : near
         extrn _ndis_c_genreq     : near
         extrn _ndis_c_transmit   : near
@@ -213,11 +214,13 @@ IRQ32_ proc far
         push    fs
         push    gs
         LOAD_FLAT_DS
+        pushfd
         cld
         THUNK_TO_32
         call    _dd_irq_c
         mov     ebx, eax                ; preserve 0/1 result across THUNK_TO_16
         THUNK_TO_16
+        popfd
         test    ebx, ebx
         jz      short @@irq_notours
         pop     gs
@@ -236,6 +239,29 @@ IRQ32_ proc far
         stc
         retf
 IRQ32_ endp
+
+; _dd_hook_entry32: KEE32 KernAllocateContextHook 32-bit handler trampoline.
+; Preserves ALL general-purpose registers, segment registers, and EFLAGS for OS2KRNL.
+        align 4
+        public _dd_hook_entry32
+_dd_hook_entry32 proc near
+        pushad
+        push    ds
+        push    es
+        push    fs
+        push    gs
+        pushfd
+        LOAD_FLAT_DS
+        cld
+        call    _dd_hook_c
+        popfd
+        pop     gs
+        pop     fs
+        pop     es
+        pop     ds
+        popad
+        ret
+_dd_hook_entry32 endp
 
 ; ---- NDIS 16 -> 32 thunks ----------------------------------------------------------------
 
@@ -489,8 +515,9 @@ _dd_dh_setirq proc near
         push    ebx
         push    esi
         push    edi
-        mov     ax, word ptr [ebp + 8]
-        mov     bx, word ptr [ebp + 12]
+        movzx   eax, word ptr [ebp + 8]
+        movzx   ebx, word ptr [ebp + 12]
+        xor     edx, edx
         mov     dh, byte ptr [ebp + 16]
         mov     dl, 1Bh
         call    DevHlp
@@ -516,8 +543,8 @@ _dd_dh_unsetirq proc near
         push    ebx
         push    esi
         push    edi
-        mov     bx, word ptr [ebp + 8]
-        mov     dl, 1Ch
+        movzx   ebx, word ptr [ebp + 8]
+        mov     edx, 1Ch
         call    DevHlp
         pop     edi
         pop     esi
@@ -535,8 +562,8 @@ _dd_dh_eoi proc near
         push    ebx
         push    esi
         push    edi
-        mov     ax, word ptr [ebp + 8]
-        mov     dl, 31h
+        movzx   eax, word ptr [ebp + 8]
+        mov     edx, 31h
         call    DevHlp
         pop     edi
         pop     esi
@@ -555,12 +582,10 @@ _rt_dh_alloc_gdt16 proc near
         push    ebx
         push    esi
         push    edi
-        push    es
-        mov     ax, DATA16
-        mov     es, ax
-        mov     di, offset DATA16:init16_gdt_sels
-        mov     cx, word ptr [ebp + 8]
-        mov     dl, 2Dh
+        mov     edi, offset DATA16:init16_gdt_sels
+        and     edi, 0FFFFh
+        movzx   ecx, word ptr [ebp + 8]
+        mov     edx, 2Dh
         call    DevHlp
         jc      short @@ag_bad
         xor     eax, eax
@@ -571,7 +596,6 @@ _rt_dh_alloc_gdt16 proc near
         jnz     short @@ag_out
         mov     eax, 1
 @@ag_out:
-        pop     es
         pop     edi
         pop     esi
         pop     ebx
@@ -589,12 +613,11 @@ _rt_dh_phys_to_gdt proc near
         push    esi
         push    edi
         mov     eax, dword ptr [ebp + 8]
-        mov     bx, ax
+        movzx   ebx, ax
         shr     eax, 16                 ; AX:BX = phys (high:low)
-        mov     cx, word ptr [ebp + 12] ; length
-        mov     si, word ptr [ebp + 16] ; selector
-        xor     dh, dh                  ; DH = 0 (read/write)
-        mov     dl, 2Eh
+        movzx   ecx, word ptr [ebp + 12]; length
+        movzx   esi, word ptr [ebp + 16]; selector
+        mov     edx, 2Eh                ; DH = 0 (read/write), DL = 2Eh
         call    DevHlp
         jc      short @@pg_bad
         xor     eax, eax
@@ -626,7 +649,7 @@ _rt_virt16_to_lin proc near
         mov     eax, dword ptr [ebp + 8]
         movzx   esi, ax                 ; ESI = 16-bit offset (zero-extended to 32-bit)
         shr     eax, 16                 ; AX  = 16-bit selector
-        mov     dl, 5Bh
+        mov     edx, 5Bh
         call    DevHlp
         jc      short @@vl_bad
         jmp     short @@vl_out
@@ -649,10 +672,10 @@ _rt_dh_lin_to_gdt proc near
         push    ebx
         push    esi
         push    edi
-        mov     ax, word ptr [ebp + 8]
+        movzx   eax, word ptr [ebp + 8]
         mov     ebx, dword ptr [ebp + 12]
         mov     ecx, dword ptr [ebp + 16]
-        mov     dl, 5Ch
+        mov     edx, 5Ch
         call    DevHlp
         jc      short @@lg_bad
         xor     eax, eax

@@ -230,6 +230,8 @@ ndis16_register_protman endp
 ndis_sysreq_entry proc far
         push    bp
         mov     bp, sp
+        and     sp, 0FFFCh
+        push    ebp
         push    ebx
         push    esi
         push    edi
@@ -237,11 +239,14 @@ ndis_sysreq_entry proc far
         mov     edx, dword ptr [bp + 12]        ; param2
         movzx   ecx, word ptr  [bp + 10]        ; param3
         movzx   esi, word ptr  [bp + 8]         ; opcode
+        movzx   ebp, bp
         cld
         call    far ptr FLAT:NDIS_SYSREQ32_
         pop     edi
         pop     esi
         pop     ebx
+        pop     ebp
+        mov     sp, bp
         pop     bp
         retf    14
 ndis_sysreq_entry endp
@@ -251,6 +256,8 @@ ndis_sysreq_entry endp
 ndis_genreq_entry proc far
         push    bp
         mov     bp, sp
+        and     sp, 0FFFCh
+        push    ebp
         push    ebx
         push    esi
         push    edi
@@ -259,11 +266,14 @@ ndis_genreq_entry proc far
         movzx   ecx, word ptr  [bp + 14]        ; param1
         mov     esi, dword ptr [bp + 10]        ; param2
         movzx   edi, word ptr  [bp + 8]         ; opcode
+        movzx   ebp, bp
         cld
         call    far ptr FLAT:NDIS_GENREQ32_
         pop     edi
         pop     esi
         pop     ebx
+        pop     ebp
+        mov     sp, bp
         pop     bp
         retf    14
 ndis_genreq_entry endp
@@ -273,17 +283,22 @@ ndis_genreq_entry endp
 ndis_transmit_entry proc far
         push    bp
         mov     bp, sp
+        and     sp, 0FFFCh
+        push    ebp
         push    ebx
         push    esi
         push    edi
         movzx   eax, word ptr  [bp + 14]        ; protID
         movzx   edx, word ptr  [bp + 12]        ; reqHandle
         mov     ecx, dword ptr [bp + 8]         ; pTCBufferD (16:16)
+        movzx   ebp, bp
         cld
         call    far ptr FLAT:NDIS_TRANSMIT32_
         pop     edi
         pop     esi
         pop     ebx
+        pop     ebp
+        mov     sp, bp
         pop     bp
         retf    10
 ndis_transmit_entry endp
@@ -293,17 +308,22 @@ ndis_transmit_entry endp
 ndis_transfer_entry proc far
         push    bp
         mov     bp, sp
+        and     sp, 0FFFCh
+        push    ebp
         push    ebx
         push    esi
         push    edi
         mov     eax, dword ptr [bp + 14]        ; pBytesCopied (16:16)
         movzx   edx, word ptr  [bp + 12]        ; frameOffset
         mov     ecx, dword ptr [bp + 8]         ; pTDBufferD (16:16)
+        movzx   ebp, bp
         cld
         call    far ptr FLAT:NDIS_TRANSFER32_
         pop     edi
         pop     esi
         pop     ebx
+        pop     ebp
+        mov     sp, bp
         pop     bp
         retf    12
 ndis_transfer_entry endp
@@ -313,15 +333,20 @@ ndis_transfer_entry endp
 ndis_release_entry proc far
         push    bp
         mov     bp, sp
+        and     sp, 0FFFCh
+        push    ebp
         push    ebx
         push    esi
         push    edi
         movzx   eax, word ptr [bp + 8]          ; reqHandle
+        movzx   ebp, bp
         cld
         call    far ptr FLAT:NDIS_RELEASE32_
         pop     edi
         pop     esi
         pop     ebx
+        pop     ebp
+        mov     sp, bp
         pop     bp
         retf    4
 ndis_release_entry endp
@@ -331,15 +356,20 @@ ndis_release_entry endp
 ndis_indon_entry proc far
         push    bp
         mov     bp, sp
+        and     sp, 0FFFCh
+        push    ebp
         push    ebx
         push    esi
         push    edi
+        movzx   ebp, bp
         cld
         call    far ptr FLAT:NDIS_INDON32_
         cli
         pop     edi
         pop     esi
         pop     ebx
+        pop     ebp
+        mov     sp, bp
         pop     bp
         retf    2
 ndis_indon_entry endp
@@ -349,15 +379,20 @@ ndis_indon_entry endp
 ndis_indoff_entry proc far
         push    bp
         mov     bp, sp
+        and     sp, 0FFFCh
+        push    ebp
         push    ebx
         push    esi
         push    edi
+        movzx   ebp, bp
         cld
         call    far ptr FLAT:NDIS_INDOFF32_
         cli
         pop     edi
         pop     esi
         pop     ebx
+        pop     ebp
+        mov     sp, bp
         pop     bp
         retf    2
 ndis_indoff_entry endp
@@ -381,6 +416,7 @@ ndis16_tramp_rxchain proc far
         push    di
         mov     ax, DATA16
         mov     ds, ax
+        mov     es, ax
         ; Push FAR PASCAL args left-to-right for ReceiveChain:
         ;   (macID, frameSize, reqHandle, rcb16, pInd16, protDS)
         push    word ptr  [bp + 14]             ; macID
@@ -416,6 +452,7 @@ ndis16_tramp_indcomplete proc far
         push    di
         mov     ax, DATA16
         mov     ds, ax
+        mov     es, ax
         push    word ptr  [bp + 14]             ; macID
         push    word ptr  [bp + 16]             ; protDS
         cld

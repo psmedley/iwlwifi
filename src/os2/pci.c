@@ -184,7 +184,7 @@ int hook_init(void)
 {
    if (g_hook_ok)
       return 0;
-   if (KernAllocateContextHook((void *)dd_hook_entry, 0UL, &g_hook) != 0)
+   if (KernAllocateContextHook((void *)dd_hook_entry32, 0UL, &g_hook) != 0)
       return -1;
    g_hook_ok = 1;
    return 0;
@@ -196,12 +196,12 @@ void hook_arm(void)
       KernArmHook(g_hook, 0UL);
 }
 
-void __syscall dd_hook_entry(ULONG data)
+/* Called from rt32.asm:dd_hook_entry32 with all CPU registers and segregs saved. */
+void __cdecl dd_hook_c(void)
 {
    USHORT d = (USHORT)(dd_ms() - g_irq_t);
    ULONG  t0, t1;
 
-   (void)data;
    if (d < 1000) {
       if (d > g_lat_max) g_lat_max = d;
       g_lat_sum += d;
@@ -240,11 +240,16 @@ USHORT __cdecl dd_irq_c(void)
 
 int irq_hook(void)
 {
+   USHORT rc;
+
    if (g_irq_hooked)
       return 0;
    if (g_pci_irq == 0 || g_pci_irq == 0xFF)
       return -1;
-   if (dd_dh_setirq(dd_irq_offset(), g_pci_irq, 1))
+   KernSerialize16BitDD();
+   rc = dd_dh_setirq(dd_irq_offset(), g_pci_irq, 1);
+   KernUnserialize16BitDD();
+   if (rc)
       return -2;
    g_irq_hooked = 1;
    return 0;
@@ -253,7 +258,9 @@ int irq_hook(void)
 void irq_unhook(void)
 {
    if (g_irq_hooked) {
+      KernSerialize16BitDD();
       dd_dh_unsetirq(g_pci_irq);
+      KernUnserialize16BitDD();
       g_irq_hooked = 0;
    }
 }

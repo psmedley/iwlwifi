@@ -253,10 +253,6 @@ void ndis_rx_put(USHORT h, USHORT len)
 /* ---- NDIS 2.0.1 entry points (called from rt32.asm 16->32 thunks) ------------------- */
 WORD __cdecl ndis_c_sysreq(DWORD param1, DWORD param2, WORD param3, WORD opcode)
 {
-   struct CommonChars *pcct;
-   struct ProtLowerDisp *pldt;
-   FARPTR16 *pout;
-
    if (!g_ndis_reg || !g_ndis16)
       return NDIS_DRIVER_NOT_INIT;
    if (opcode != SYSTEM_REQUEST_BIND)
@@ -267,18 +263,11 @@ WORD __cdecl ndis_c_sysreq(DWORD param1, DWORD param2, WORD param3, WORD opcode)
       return NDIS_ALREADY_STARTED;
 
    ndis_bufs();
-   pcct = (struct CommonChars *)rt_virt16_to_lin(param1);
-   if (!pcct || !FP16_VALID(pcct->pLowDisp))
+   copy_from_sel16(&gProtCCT, FP16_SEL(param1), FP16_OFF(param1), (USHORT)sizeof(gProtCCT));
+   if (!FP16_VALID(gProtCCT.pLowDisp))
       return NDIS_INVALID_PARAMETER;
-   gProtCCT = *pcct;
-   pldt = (struct ProtLowerDisp *)rt_virt16_to_lin(gProtCCT.pLowDisp);
-   if (!pldt)
-      return NDIS_INVALID_PARAMETER;
-   gProtLDT = *pldt;
-   pout = (FARPTR16 *)rt_virt16_to_lin(param2);
-   if (!pout)
-      return NDIS_INVALID_PARAMETER;
-   *pout = g_ndis16_fp16;                       /* 16:16 pointer to DATA16:gCCT */
+   copy_from_sel16(&gProtLDT, FP16_SEL(gProtCCT.pLowDisp), FP16_OFF(gProtCCT.pLowDisp), (USHORT)sizeof(gProtLDT));
+   copy_to_sel16(FP16_SEL(param2), FP16_OFF(param2), &g_ndis16_fp16, (USHORT)sizeof(g_ndis16_fp16));
    g_ndis16->sst.status |= SSTATUS_BOUND | SSTATUS_HW_OK | SSTATUS_OPEN;
    return NDIS_SUCCESS;
 }
