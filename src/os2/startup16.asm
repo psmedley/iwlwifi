@@ -144,6 +144,10 @@ psd_res         db 10 dup (0)
 ; Resource Manager (RESMGR$) IDC record and a scratch block for the RM structures (all RM pointers are 16:16 into DATA16)
         public rm_name
 rm_name         db 'RESMGR$', 0
+        public rm_sv_ds
+rm_sv_ds        dw 0
+        public rm_sv_es
+rm_sv_es        dw 0
         public rm_blk
 rm_blk          db 256 dup (0)             ; RM structures (flat-accessible from the 32-bit code, 16:16 pointers for the RM)
         public rm_att
@@ -521,9 +525,13 @@ psd_idc_16 endp
         align 2
         public rm_idc_16
 rm_idc_16 proc far
-        mov     bx, DATA16
-        mov     ds, bx
-        mov     es, bx
+        mov     bx, es                          ; keep the caller's (flat) DS/ES: the stack thunk back needs them
+        mov     cx, DATA16
+        mov     es, cx
+        mov     es:rm_sv_es, bx
+        mov     bx, ds
+        mov     es:rm_sv_ds, bx
+        mov     ds, cx
         push    cs
         push    offset CODE16:@@rm_ret
         enter   0, 0
@@ -532,6 +540,12 @@ rm_idc_16 proc far
         push    ax
         call    dword ptr rm_att + 4
 @@rm_ret:
+        mov     cx, DATA16
+        mov     ds, cx
+        mov     bx, rm_sv_es
+        mov     cx, rm_sv_ds
+        mov     es, bx
+        mov     ds, cx
         movzx   eax, ax
         jmp     far ptr FLAT:thunk1632_rm
 rm_idc_16 endp
