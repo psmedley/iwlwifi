@@ -20,6 +20,7 @@ ULONG  g_bar_len = 0x00010000UL;
 static volatile UCHAR *g_bar0_va;
 USHORT g_nbarsel;                               /* 1 when BAR0 flat mapping is active       */
 USHORT g_irq_hooked, g_irq_count, g_irq_spurious;
+USHORT g_tmr_hooked, g_tmr_ticks, g_tmr_found;   /* timer-tick polling: only while no real interrupt has ever arrived */
 
 /* ---- PCI configuration mechanism #1 ------------------------------------------------- */
 static ULONG cfg_addr(USHORT bdf, UCHAR reg)
@@ -243,6 +244,21 @@ USHORT __cdecl dd_irq_c(void)
    return 1;
 }
 
+/* Timer tick (DevHlp_SetTimer, about every 32 ms), interrupt time. On a machine where the device's interrupt line is never
+ * delivered (the status shows IRQS=0000 while the PCI status has its interrupt bit set) this does what the IRQ handler
+ * does: check CSR_INT, mask the device and arm the context hook. Idle once a real interrupt has been seen. */
+void __cdecl dd_timer_c(void)
+{
+   g_tmr_ticks++;
+   if (g_irq_count || !g_bar0_va)
+      return;
+   if (!hw_irq())
+      return;
+   g_tmr_found++;
+   g_irq_t = dd_ms();
+   hook_arm();
+}
+
 int irq_hook(void)
 {
    USHORT rc;
@@ -257,6 +273,10 @@ int irq_hook(void)
    if (rc)
       return -2;
    g_irq_hooked = 1;
+   KernSerialize16BitDD();
+   rc = dd_dh_settimer(dd_timer_offset());
+   KernUnserialize16BitDD();
+   g_tmr_hooked = (USHORT)(rc == 0);
    return 0;
 }
 
@@ -264,6 +284,10 @@ void irq_unhook(void)
 {
    if (g_irq_hooked) {
       KernSerialize16BitDD();
+      if (g_tmr_hooked) {
+         dd_dh_resettimer(dd_timer_offset());
+         g_tmr_hooked = 0;
+      }
       dd_dh_unsetirq(g_pci_irq);
       KernUnserialize16BitDD();
       g_irq_hooked = 0;

@@ -59,6 +59,7 @@ CODE32 segment
         extrn STRATEGY32_         : far
         extrn IRQ32_              : far
         extrn CTXHOOK32_          : far
+        extrn TIMER32_            : far
         extrn thunk1632_devhelp   : far
 CODE32 ends
 
@@ -428,6 +429,33 @@ ctxhook_entry_16 proc far
         leave
         retf
 ctxhook_entry_16 endp
+
+; ---- 16-bit timer tick stub (registered with DevHlp_SetTimer 1Dh) -----------------------
+; Fallback for machines where the device's interrupt line never reaches the driver: every tick
+; the 32-bit side checks CSR_INT like the IRQ handler does. Preserves all registers; RETF.
+        align 2
+        public timer_entry_16
+timer_entry_16 proc far
+        enter   0, 0
+        and     sp, 0FFFCh
+        pushad
+        push    ds
+        push    es
+        push    fs
+        push    gs
+        mov     ax, DATA16
+        mov     ds, ax
+        movzx   ebp, bp
+        cld
+        call    far ptr FLAT:TIMER32_
+        pop     gs
+        pop     fs
+        pop     es
+        pop     ds
+        popad
+        leave
+        retf
+timer_entry_16 endp
 
 ; ---- DevHlp 32->16 trampoline ------------------------------------------------------------
 ; Entered via far jmp from CODE32:DevHlp with stack already thunked to 16-bit.

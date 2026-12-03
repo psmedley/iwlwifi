@@ -60,6 +60,7 @@ CODE16 segment
         extrn thunk3216_devhelp       : far
         extrn irq_entry_16            : far
         extrn ctxhook_entry_16        : far
+        extrn timer_entry_16          : far
         extrn ndis16_tramp_rxchain    : far
         extrn ndis16_tramp_indcomplete: far
 CODE16 ends
@@ -105,6 +106,7 @@ CODE32 segment
         extrn _rt_strategy32     : near
         extrn _dd_irq_c          : near
         extrn _dd_hook_c         : near
+        extrn _dd_timer_c        : near
         extrn _ndis_c_sysreq     : near
         extrn _ndis_c_genreq     : near
         extrn _ndis_c_transmit   : near
@@ -240,6 +242,25 @@ IRQ32_ proc far
         stc
         retf
 IRQ32_ endp
+
+; TIMER32_: called from CODE16:timer_entry_16 (DevHlp_SetTimer tick)
+        align 4
+        public TIMER32_
+TIMER32_ proc far
+        push    ds
+        push    es
+        push    fs
+        push    gs
+        LOAD_FLAT_DS
+        THUNK_TO_32
+        call    _dd_timer_c
+        THUNK_TO_16
+        pop     gs
+        pop     fs
+        pop     es
+        pop     ds
+        retf
+TIMER32_ endp
 
 ; CTXHOOK32_: called from CODE16:ctxhook_entry_16 (16-bit serialized DevHlp context hook)
         align 4
@@ -504,6 +525,59 @@ _dd_irq_offset proc near
         mov     ax, offset CODE16:irq_entry_16
         ret
 _dd_irq_offset endp
+
+; USHORT __cdecl dd_timer_offset(void): 16-bit offset of CODE16:timer_entry_16 (src=0x05)
+        align 4
+        public _dd_timer_offset
+_dd_timer_offset proc near
+        xor     eax, eax
+        mov     ax, offset CODE16:timer_entry_16
+        ret
+_dd_timer_offset endp
+
+; USHORT __cdecl dd_dh_settimer(USHORT handler)                           DevHlp 1Dh
+        align 4
+        public _dd_dh_settimer
+_dd_dh_settimer proc near
+        push    ebp
+        mov     ebp, esp
+        push    ebx
+        push    esi
+        push    edi
+        movzx   eax, word ptr [ebp + 8]
+        mov     edx, 1Dh
+        call    DevHlp
+        jc      short @@st_bad
+        xor     eax, eax
+        jmp     short @@st_out
+@@st_bad:
+        mov     eax, 1
+@@st_out:
+        pop     edi
+        pop     esi
+        pop     ebx
+        pop     ebp
+        ret
+_dd_dh_settimer endp
+
+; void __cdecl dd_dh_resettimer(USHORT handler)                           DevHlp 1Eh
+        align 4
+        public _dd_dh_resettimer
+_dd_dh_resettimer proc near
+        push    ebp
+        mov     ebp, esp
+        push    ebx
+        push    esi
+        push    edi
+        movzx   eax, word ptr [ebp + 8]
+        mov     edx, 1Eh
+        call    DevHlp
+        pop     edi
+        pop     esi
+        pop     ebx
+        pop     ebp
+        ret
+_dd_dh_resettimer endp
 
 ; USHORT __cdecl dd_ctxhook_offset(void): 16-bit offset of CODE16:ctxhook_entry_16 (src=0x05)
         align 4

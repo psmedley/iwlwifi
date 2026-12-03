@@ -75,6 +75,7 @@ void   irq_unhook(void);
 void   hook_arm(void);
 int    hook_init(void);
 extern USHORT g_irq_hooked, g_irq_count, g_irq_spurious, g_nbarsel;
+extern USHORT g_tmr_hooked, g_tmr_ticks, g_tmr_found;
 
 /* ---- Flat 32-bit DMA & Physical Memory (mem.c) ------------------------------------------------- */
 typedef struct {
