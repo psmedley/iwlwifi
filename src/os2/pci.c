@@ -14,6 +14,10 @@
 USHORT g_pci_bdf = 0xFFFF;
 USHORT g_pci_ven, g_pci_dev, g_pci_subven, g_pci_subdev;
 UCHAR  g_pci_rev, g_pci_irq, g_irq_force;
+UCHAR  g_msi, g_msi_irq, g_nomsi;                      /* MSI vector obtained from ACPI.PSD; PROTOCOL.INI MSI = 0 turns it off */
+USHORT g_psd_attach_rc = 0xFFFF, g_msi_stage;
+long   g_msi_rc = -99;
+ULONG  g_psd_tbl;
 ULONG  g_bar0;
 ULONG  g_bar_len = 0x00010000UL;
 
@@ -251,6 +255,10 @@ USHORT __cdecl dd_irq_c(void)
 {
    if (!g_bar0_va || !hw_irq()) {
       g_irq_spurious++;
+      if (g_msi) {                                     /* an MSI vector is ours alone: always acknowledge it */
+         dd_dh_eoi(g_pci_irq);
+         return 1;
+      }
       return 0;
    }
    g_irq_count++;
@@ -275,15 +283,77 @@ void __cdecl dd_timer_c(void)
    hook_arm();
 }
 
+/* ---- MSI through ACPI.PSD (the interface OS/2's own AHCI/NVMe/e1000 drivers use: PsdMsiAlloc in Drv32) --------------
+ * msi_init (INIT time) attaches the ACPICA$ IDC. msi_alloc (bring-up) fetches the PSD function table, negotiates the interface
+ * version and asks function 0 for one MSI vector for our bus/device/function; the PSD programs the card's MSI capability. */
+typedef int (__cdecl *PSDFN3)(void *addr, ULONG *count, UCHAR *irq);
+typedef int (__cdecl *PSDFN1)(void *arg);
+static UCHAR g_psd_ver[0x24];
+
+void msi_init(void)
+{
+   g_psd_attach_rc = dd_dh_attach_psd();
+}
+
+static int msi_alloc(UCHAR *irq)
+{
+   ULONG  tbl, cnt = 1, req[2];
+   USHORT addr[4];
+   UCHAR  v = 0;
+   int    rc;
+
+   g_msi_stage = 1;
+   if (g_psd_attach_rc)
+      return -1;
+   if (!g_psd_tbl) {
+      KernSerialize16BitDD();
+      tbl = dd_psd_call();
+      KernUnserialize16BitDD();
+      g_msi_stage = 2;
+      if (!tbl || *(ULONG *)tbl != 0x8CUL)
+         return -2;
+      req[0] = 0x8DUL;
+      req[1] = (ULONG)(void *)g_psd_ver;
+      ((PSDFN1)(*(ULONG *)(tbl + 0x84)))(req);
+      g_psd_tbl = tbl;
+   }
+   g_msi_stage = 3;
+   addr[0] = 0;
+   addr[1] = (USHORT)(g_pci_bdf >> 8);
+   addr[2] = (USHORT)((g_pci_bdf >> 3) & 0x1F);
+   addr[3] = (USHORT)(g_pci_bdf & 7);
+   rc = ((PSDFN3)(*(ULONG *)(g_psd_tbl + 4)))(addr, &cnt, &v);
+   g_msi_rc = rc;
+   if (rc || !v)
+      return -3;
+   *irq = v;
+   g_msi_stage = 4;
+   return 0;
+}
+
 int irq_hook(void)
 {
    USHORT rc;
+   UCHAR  mv = 0;
 
    if (g_irq_force)                                    /* PROTOCOL.INI IRQ = n: the line the card really uses, when the PCI line register is wrong */
       g_pci_irq = g_irq_force;
 
    if (g_irq_hooked)
       return 0;
+   if (!g_nomsi && !g_irq_force && (g_msi ? (mv = g_msi_irq, 0) : msi_alloc(&mv)) == 0) {
+      KernSerialize16BitDD();
+      rc = dd_dh_setirq(dd_irq_offset(), mv, 0);
+      KernUnserialize16BitDD();
+      if (rc == 0) {
+         g_msi = 1;
+         g_msi_irq = mv;
+         g_pci_irq = mv;
+         g_irq_hooked = 1;
+         goto hooked;
+      }
+      g_msi_stage = 5;                                 /* vector allocated but SetIRQ refused: fall back to the legacy line */
+   }
    if (g_pci_irq == 0 || g_pci_irq == 0xFF)
       return -1;
    KernSerialize16BitDD();
@@ -292,6 +362,7 @@ int irq_hook(void)
    if (rc)
       return -2;
    g_irq_hooked = 1;
+hooked:
    KernSerialize16BitDD();
    rc = dd_dh_settimer(dd_timer_offset());
    KernUnserialize16BitDD();

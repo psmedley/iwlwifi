@@ -54,6 +54,8 @@ endm
 DATA16 segment
         extrn DOS32FLATDS             : abs
         extrn init16_gdt_sels         : word
+        extrn psd_name                : byte
+        extrn psd_att                 : word
 DATA16 ends
 
 CODE16 segment
@@ -61,6 +63,7 @@ CODE16 segment
         extrn irq_entry_16            : far
         extrn ctxhook_entry_16        : far
         extrn timer_entry_16          : far
+        extrn psd_idc_16              : far
         extrn ndis16_tramp_rxchain    : far
         extrn ndis16_tramp_indcomplete: far
 CODE16 ends
@@ -514,6 +517,63 @@ thunk1632_devhelp:
         THUNK_TO_32
         ret
 DevHlp endp
+
+; ---- ACPI.PSD (ACPICA$) interface: used to allocate an MSI vector -------------------------------
+; USHORT __cdecl dd_dh_attach_psd(void)   DevHlp 2Ah AttachDD "ACPICA$" -> DATA16:psd_att. Returns 0 = ok.
+        align 4
+        public _dd_dh_attach_psd
+_dd_dh_attach_psd proc near
+        push    ebp
+        mov     ebp, esp
+        push    ebx
+        push    esi
+        push    edi
+        xor     esi, esi
+        mov     si, offset DATA16:psd_name
+        xor     edi, edi
+        mov     di, offset DATA16:psd_att
+        mov     edx, 2Ah
+        call    DevHlp
+        jc      short @@ap_bad
+        xor     eax, eax
+        jmp     short @@ap_out
+@@ap_bad:
+        mov     eax, 1
+@@ap_out:
+        pop     edi
+        pop     esi
+        pop     ebx
+        pop     ebp
+        ret
+_dd_dh_attach_psd endp
+
+; ULONG __cdecl dd_psd_call(void): IDC call into ACPICA$; returns the PSD function-table pointer, or 0
+        align 4
+        public _dd_psd_call
+_dd_psd_call proc near
+        push    ebp
+        mov     ebp, esp
+        push    ebx
+        push    esi
+        push    edi
+        call    PsdCall
+        pop     edi
+        pop     esi
+        pop     ebx
+        pop     ebp
+        ret
+_dd_psd_call endp
+
+        align 4
+PsdCall proc near
+        THUNK_TO_16
+        jmp     far ptr CODE16:psd_idc_16
+        align 4
+        public thunk1632_psd
+thunk1632_psd:
+        THUNK_TO_32
+        ret
+PsdCall endp
 
 ; USHORT __cdecl dd_irq_offset(void): 16-bit offset of CODE16:irq_entry_16 for DevHlp_SetIRQ
 ; MUST use 16-bit "mov ax, offset" (LX 16-bit offset fixup src=0x05); a 32-bit "mov eax, offset"

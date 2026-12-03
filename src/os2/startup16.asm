@@ -61,6 +61,7 @@ CODE32 segment
         extrn CTXHOOK32_          : far
         extrn TIMER32_            : far
         extrn thunk1632_devhelp   : far
+        extrn thunk1632_psd       : far
 CODE32 ends
 
 ; External 16-bit helpers in ndis16.asm and end16.asm
@@ -129,6 +130,17 @@ init16_gdt_sels dw 16 dup (0)           ; 16:16 scratch array for AllocGDTSelect
 init16_pbuf     db 256 dup (0)          ; PROTOCOL.INI read chunk
 init16_mbuf     db 1024 dup (0)         ; /V boot banner output buffer
 
+; ACPI.PSD IDC (ACPICA$): attach record filled by DevHlp AttachDD (ofs/cs real, ofs/cs prot, ds real, ds prot),
+; and the fixed request packet that returns the PSD function-table pointer at offset 13h.
+        public psd_name
+psd_name        db 'ACPICA$', 0
+        public psd_att
+psd_att         dw 6 dup (0)
+        public psd_pkt
+psd_pkt         db 1Dh, 0, 10h, 0, 0, 0, 0, 0
+                db 0, 0, 0, 0, 0, 88h, 9Fh, 0
+                db 0, 0, 0
+psd_res         db 10 dup (0)
 szHelpName      db 'IWLHLP$', 0
 szProtoIni      db '\IBMCOM\PROTOCOL.INI', 0
 
@@ -456,6 +468,43 @@ timer_entry_16 proc far
         leave
         retf
 timer_entry_16 endp
+
+; ---- ACPI.PSD IDC call (entered via far jmp from CODE32:PsdCall, stack already thunked to 16-bit) ----
+; Returns EAX = function-table pointer written by the PSD at psd_pkt+13h (0 = no PSD / failure).
+        align 2
+        public psd_idc_16
+psd_idc_16 proc far
+        push    ds
+        push    es
+        pushad
+        mov     ax, DATA16
+        mov     ds, ax
+        mov     es, ax
+        xor     eax, eax
+        mov     dword ptr psd_res, eax
+        cmp     dword ptr psd_att + 4, eax
+        je      short @@pi_done
+        push    dword ptr psd_att + 4        ; PSD IDC entry (off:cs)
+        mov     bp, sp
+        mov     ax, word ptr psd_att + 0Ah   ; PSD data selector
+        push    es
+        mov     bx, offset DATA16:psd_pkt
+        push    bx
+        mov     ds, ax
+        call    dword ptr ss:[bp]
+        add     sp, 8
+        mov     ax, DATA16
+        mov     ds, ax
+        mov     es, ax
+@@pi_done:
+        mov     eax, dword ptr psd_res
+        mov     bp, sp
+        mov     dword ptr ss:[bp + 28], eax  ; into the saved EAX slot of PUSHAD
+        popad
+        pop     es
+        pop     ds
+        jmp     far ptr FLAT:thunk1632_psd
+psd_idc_16 endp
 
 ; ---- DevHlp 32->16 trampoline ------------------------------------------------------------
 ; Entered via far jmp from CODE32:DevHlp with stack already thunked to 16-bit.
