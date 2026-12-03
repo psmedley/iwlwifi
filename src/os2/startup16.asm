@@ -136,7 +136,6 @@ init16_mbuf     db 1024 dup (0)         ; /V boot banner output buffer
         public psd_name
 psd_name        db 'ACPICA$', 0
         public psd_att
-psd_att         dw 6 dup (0)
         public psd_pkt
 psd_pkt         db 1Dh, 0, 10h, 0, 0, 0, 0, 0
                 db 0, 0, 0, 0, 0, 88h, 9Fh, 0
@@ -145,10 +144,12 @@ psd_res         db 10 dup (0)
 ; Resource Manager (RESMGR$) IDC record and a scratch block for the RM structures (all RM pointers are 16:16 into DATA16)
         public rm_name
 rm_name         db 'RESMGR$', 0
-        public rm_att
-rm_att          dw 6 dup (0)
         public rm_blk
-rm_blk          db 256 dup (0)
+rm_blk          db 256 dup (0)             ; RM structures (flat-accessible from the 32-bit code, 16:16 pointers for the RM)
+        public rm_att
+rm_att          dw 6 dup (0)               ; rm_blk + 256: RESMGR$ IDC record (filled by the driver-chain walk in pci.c)
+        public psd_att
+psd_att         dw 6 dup (0)               ; rm_blk + 268: ACPICA$ IDC record
 szHelpName      db 'IWLHLP$', 0
 szProtoIni      db '\IBMCOM\PROTOCOL.INI', 0
 

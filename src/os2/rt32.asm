@@ -527,33 +527,6 @@ thunk1632_devhelp:
 DevHlp endp
 
 ; ---- ACPI.PSD (ACPICA$) interface: used to allocate an MSI vector -------------------------------
-; USHORT __cdecl dd_dh_attach_psd(void)   DevHlp 2Ah AttachDD "ACPICA$" -> DATA16:psd_att. Returns 0 = ok.
-        align 4
-        public _dd_dh_attach_psd
-_dd_dh_attach_psd proc near
-        push    ebp
-        mov     ebp, esp
-        push    ebx
-        push    esi
-        push    edi
-        xor     esi, esi
-        mov     si, offset DATA16:psd_name
-        xor     edi, edi
-        mov     di, offset DATA16:psd_att
-        mov     edx, 2Ah
-        call    DevHlp
-        jc      short @@ap_bad
-        xor     eax, eax
-        jmp     short @@ap_out
-@@ap_bad:
-        mov     eax, 1
-@@ap_out:
-        pop     edi
-        pop     esi
-        pop     ebx
-        pop     ebp
-        ret
-_dd_dh_attach_psd endp
 
 ; ULONG __cdecl dd_psd_call(void): IDC call into ACPICA$; returns the PSD function-table pointer, or 0
         align 4
@@ -584,33 +557,6 @@ thunk1632_psd:
 PsdCall endp
 
 ; ---- Resource Manager (RESMGR$) ----------------------------------------------------------------------------
-; USHORT __cdecl dd_dh_attach_rm(void)  DevHlp 2Ah AttachDD "RESMGR$" -> DATA16:rm_att. Returns 0 = ok.
-        align 4
-        public _dd_dh_attach_rm
-_dd_dh_attach_rm proc near
-        push    ebp
-        mov     ebp, esp
-        push    ebx
-        push    esi
-        push    edi
-        xor     esi, esi
-        mov     si, offset DATA16:rm_name
-        xor     edi, edi
-        mov     di, offset DATA16:rm_att
-        mov     edx, 2Ah
-        call    DevHlp
-        jc      short @@arm_bad
-        xor     eax, eax
-        jmp     short @@arm_out
-@@arm_bad:
-        mov     eax, 1
-@@arm_out:
-        pop     edi
-        pop     esi
-        pop     ebx
-        pop     ebp
-        ret
-_dd_dh_attach_rm endp
 
 ; ULONG __cdecl dd_rm16_far(void): 16:16 pointer to the DATA16 scratch block (offset in the low word)
         align 4

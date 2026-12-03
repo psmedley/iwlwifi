@@ -287,6 +287,49 @@ void __cdecl dd_timer_c(void)
 /* ---- MSI through ACPI.PSD (the interface OS/2's own AHCI/NVMe/e1000 drivers use: PsdMsiAlloc in Drv32) --------------
  * msi_init (INIT time) attaches the ACPICA$ IDC. msi_alloc (bring-up) fetches the PSD function table, negotiates the interface
  * version and asks function 0 for one MSI vector for our bus/device/function; the PSD programs the card's MSI capability. */
+/* Find a device driver's IDC entry by walking the driver chain, like Drv32's Dev32Help_FindDD (DevHlp AttachDD faults inside
+ * the kernel on this system when it meets a header whose selector is not valid yet). att = { ofs, cs, idcofs, idccs, 0, ds } */
+static UCHAR *rb_lin;
+static ULONG  rb_far;
+
+static int idc_setup(void)
+{
+   if (rb_lin)
+      return 0;
+   rb_far = dd_rm16_far();
+   rb_lin = (UCHAR *)rt_virt16_to_lin(rb_far);
+   return rb_lin ? 0 : -1;
+}
+
+static int drv_find(const char *name8, USHORT *att)
+{
+   UCHAR *base, *h;
+   ULONG  nx;
+   USHORT n, i;
+
+   base = (UCHAR *)KernSelToFlat(0x700000UL);
+   if (!base)
+      return -1;
+   h = base + *(USHORT *)(base + *(USHORT *)(base + 0x0A));
+   for (n = 0; n < 64 && h; n++) {
+      for (i = 0; i < 8 && h[0x0A + i] == (UCHAR)name8[i]; i++) ;
+      if (i == 8) {
+         att[0] = *(USHORT *)(h + 6);
+         att[1] = *(USHORT *)(h + 0x12);
+         att[2] = *(USHORT *)(h + 8);
+         att[3] = *(USHORT *)(h + 0x12);
+         att[4] = 0;
+         att[5] = *(USHORT *)(h + 0x14);
+         return 0;
+      }
+      nx = *(ULONG *)h;
+      if (nx == 0xFFFFFFFFUL)
+         break;
+      h = (UCHAR *)KernSelToFlat(nx);
+   }
+   return -2;
+}
+
 /* ---- Resource Manager registration (RESMGR$), the same calls Drv32's Rm1* wrappers make --------------------------------
  * The structures live in the DATA16 block rm_blk (the RM wants 16:16 pointers). Layout of that 256-byte block: */
 #define RB_HDRV   0x00        /* ULONG driver handle                    */
@@ -303,9 +346,6 @@ void __cdecl dd_timer_c(void)
 #define RB_ADESC  0xD0
 USHORT g_rm_stage;
 long   g_rm_rc = -1, g_rm_irq_rc = -1;
-static UCHAR *rb_lin;
-static ULONG  rb_far;
-
 static void rb_str(UCHAR off, const char *s)
 {
    UCHAR *d = rb_lin + off;
@@ -346,11 +386,7 @@ void rm_register(void)
    long  rc;
 
    g_rm_stage = 1;
-   if (dd_dh_attach_rm())
-      return;
-   rb_far = dd_rm16_far();
-   rb_lin = (UCHAR *)rt_virt16_to_lin(rb_far);
-   if (!rb_lin)
+   if (idc_setup() || drv_find("RESMGR$ ", (USHORT *)(rb_lin + 256)))
       return;
    g_rm_stage = 2;
    rb_str(RB_NAME, "IWLWIFI.OS2");
@@ -445,7 +481,7 @@ static UCHAR g_psd_ver[0x24];
 
 void msi_init(void)
 {
-   g_psd_attach_rc = dd_dh_attach_psd();
+   g_psd_attach_rc = (USHORT)(idc_setup() || drv_find("ACPICA$ ", (USHORT *)(rb_lin + 268)));
 }
 
 static int msi_alloc(UCHAR *irq)
