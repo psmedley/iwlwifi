@@ -14,7 +14,7 @@
 USHORT g_pci_bdf = 0xFFFF;
 USHORT g_pci_ven, g_pci_dev, g_pci_subven, g_pci_subdev;
 UCHAR  g_pci_rev, g_pci_irq, g_pci_pin, g_irq_force;
-UCHAR  g_msi, g_msi_irq, g_nomsi;                      /* MSI vector obtained from ACPI.PSD; PROTOCOL.INI MSI = 0 turns it off */
+UCHAR  g_msi, g_msi_irq, g_nomsi, g_norm;                      /* MSI vector obtained from ACPI.PSD; PROTOCOL.INI MSI = 0 turns it off */
 USHORT g_psd_attach_rc = 0xFFFF, g_msi_stage;
 long   g_msi_rc = -99;
 ULONG  g_psd_tbl;

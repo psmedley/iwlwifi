@@ -178,7 +178,6 @@ void __cdecl rt_init32(FARPTR16 rp_fp16, USHORT data16_sel, USHORT off_init16, U
       return;
    }
    msi_init();
-   rm_register();
    ndis_set_irq(g_pci_irq);
    dd_step(3);
    if (STOP_HERE(3)) { g_init16->init_stop = 3; return; }
@@ -199,6 +198,8 @@ void __cdecl rt_init32_done(void)
 
    nrc = g_init16->ndis_reg_rc;
    ndis_set_registered((USHORT)(nrc == 0));
+   if (!g_norm)                                        /* PROTOCOL.INI RM = 0 skips the Resource Manager registration */
+      rm_register();
    dd_step(5);
    if (STOP_HERE(5))
       return;
