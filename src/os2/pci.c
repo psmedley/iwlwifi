@@ -207,7 +207,7 @@ void __cdecl dd_hook_c(void)
 {
    USHORT d = (USHORT)(dd_ms() - g_irq_t);
    ULONG  t0, t1, w0;
-   static USHORT g_chain;
+   static USHORT g_chain, g_empty;
 
    if (d < 1000) {
       if (d > g_lat_max) g_lat_max = d;
@@ -221,15 +221,20 @@ void __cdecl dd_hook_c(void)
    hw_hook();
    g_in_hook = 0;
    ndis_hook_deliver();
-   if (!g_irq_count && hw_work() != w0) {              /* no interrupts on this machine: while frames keep coming, look again at once   */
-      if (g_chain < 64) {                              /* instead of waiting for the next 32 ms timer tick (bounded)                  */
+   if (!g_irq_count) {                                 /* no interrupts on this machine: keep looking while a transfer is running        */
+      if (hw_work() != w0) {                           /* this pass had work: (re)start the chain                                       */
+         g_chain = 1;
+         g_empty = 0;
+      } else if (g_chain) {
+         g_empty++;                                    /* an empty pass: the access point's next burst is usually a few ms away         */
          g_chain++;
+      }
+      if (g_chain && g_empty < 100 && g_chain < 3000) {
          g_poll_chain++;
          hook_arm();
       } else
-         g_chain = 0;
-   } else
-      g_chain = 0;
+         g_chain = g_empty = 0;
+   }
    t1 = dd_ms();
    g_busy_tot += t1 - t0;
    g_busy_win += t1 - t0;
