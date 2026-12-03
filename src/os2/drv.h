@@ -118,6 +118,7 @@ void   blob_reset(BLOB *b);
 extern USHORT g_lannum;
 extern UCHAR  g_mymac[6];
 extern UCHAR  g_cfgmac;
+extern UCHAR  g_irq_force;
 void   ndis_setup_16(USHORT data16_sel, USHORT off_ndis16);
 void   ndis_set_irq(UCHAR irq);
 void   ndis_set_registered(USHORT ok);

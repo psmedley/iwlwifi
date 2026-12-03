@@ -569,6 +569,15 @@ static void pi_line(char *l)
          g_maxnss = (UCHAR)(*v == '1' ? 1 : 2);
          return;
       }
+      if (eqn(k, (USHORT)(e - k), "irq")) {
+         USHORT w = 0;
+
+         for (v = p + 1; *v; v++)
+            if (*v >= '0' && *v <= '9')
+               w = (USHORT)(w * 10 + (*v - '0'));
+         g_irq_force = (UCHAR)(w > 0 && w < 24 ? w : 0);
+         return;
+      }
       if (eqn(k, (USHORT)(e - k), "channel")) {
          USHORT w = 0;
 
