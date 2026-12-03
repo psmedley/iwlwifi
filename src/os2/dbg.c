@@ -334,6 +334,18 @@ static void build_status(void)
    ps("MGMTRX(from the AP, subtype 0-15; 1 assoc resp, 11 auth, 12 deauth, 10 disassoc, 13 action)=");
    for (i = 0; i < 16; i++) { ph(g_rx_mgmt[i], 2); ps(i < 15 ? "," : ""); }
    nl();
+   ps("JOINRX all="); ph(g_jcap_all, 4); ps(" beacons="); ph(g_jcap_bcn, 4); ps(" other="); ph(g_jcap_n, 4);
+   ps(" (fc0 fc1 chan rssi len a1 a2, oldest first):");
+   for (i = 0; i < 8 && i < (int)g_jcap_n; i++) {
+      UCHAR *c = (UCHAR *)g_jcap[(g_jcap_n > 8 ? g_jcap_n + i : i) & 7];
+      int k;
+
+      ps(" "); ph(c[0], 2); ph(c[1], 2); ps("/"); ph(c[2], 2); ps("/"); ph(c[3], 2); ps("/"); ph(c[4] | (c[5] << 8), 4); ps("/");
+      for (k = 0; k < 6; k++) ph(c[6 + k], 2);
+      ps(">");
+      for (k = 0; k < 6; k++) ph(c[12 + k], 2);
+   }
+   nl();
    ps("BA(rx aggregation) sessions="); ph(g_ba_started, 4); ps(" refused="); ph(g_ba_refused, 4); ps(" ended="); ph(g_ba_stopped, 4);
    ps(" direct="); ph(g_ba_direct, 4); ps(" reordered="); ph(g_ba_rel, 4); ps(" old="); ph(g_ba_old, 4);
    ps(" dup="); ph(g_ba_dup, 4); ps(" timeouts="); ph(g_ba_to, 4); ps(" maxheld="); ph(g_ba_max, 2);

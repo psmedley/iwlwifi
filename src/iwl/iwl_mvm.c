@@ -759,6 +759,11 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
    ps(" CSR_INT="); ph(g_nbarsel ? iwl_rd(CSR_INT) : 0UL, 8); ps(" RFKILL="); ph(g_rfkill, 1);
    ps(" ALIVE="); ph(g_alive, 1); ph(g_alive_ok, 1); ps(" ERRTBL="); ph(g_err_table, 8);
    ps(" SCHED="); ph(g_sched_base, 8); ps(" CMDQ="); ph(g_cmdq, 2); nl();
+   ps("IRQDIAG intmask(set/reg)="); ph(g_intmask, 8); ps("/"); ph(g_nbarsel ? iwl_rd(CSR_INT_MASK) : 0UL, 8);
+   ps(" fh_int="); ph(g_nbarsel ? iwl_rd(CSR_FH_INT_STATUS) : 0UL, 8); ps(" irqmasked="); ph(g_irq_masked, 1);
+   ps(" svcruns="); ph(g_svc_runs, 4); ps(" seen="); ph(g_int_seen, 8);
+   ps(" PCIcmd/st="); ph(pci_cfg_rd16(0x04), 4); ps("/"); ph(pci_cfg_rd16(0x06), 4);
+   ps(" line/pin="); ph(pci_cfg_rd16(0x3C), 4); nl();
    ps("NVM ver="); ph(g_nvm_version, 4); ps(" chans="); ph(g_nvm_nchan, 2); ps(" 5G="); ph(g_nvm_5ghz, 1);
    ps(" 11n="); ph(g_nvm_11n, 1); ps(" 11ac="); ph(g_nvm_11ac, 1); ps(" txant="); ph(iwl_valid_tx_ant(), 1);
    ps(" rxant="); ph(iwl_valid_rx_ant(), 1); ps(" LAR="); ph(g_nvm_lar, 1); ps(" PHYDB="); ph(g_phydb_n, 2); nl();

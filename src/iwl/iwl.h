@@ -955,6 +955,8 @@ int    iwl_txq_present(USHORT qi);
 extern USHORT g_cmd_last_idx;                    /* ring index of the command queued last (asynchronous ones) */
 void   iwl_trans_off(void);
 USHORT iwl_rx_cur(void);
+extern ULONG  g_intmask;
+extern USHORT g_irq_masked;
 extern USHORT g_hw_err, g_svc_runs, g_rx_pkts, g_rx_bad, g_last_code, g_cmd_to;
 extern ULONG  g_rx_lnf;
 

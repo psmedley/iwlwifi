@@ -32,6 +32,8 @@ UCHAR  g_forcech, g_maxw = 2, g_maxnss = 2;      /* MAXWIDTH: 0 = 20, 1 = 40, 2 
 USHORT g_link_lost, g_ap_dropped;               /* g_ap_dropped: the AP sent a deauthentication / disassociation (a beacon must not clear it) */
 net_t *g_jnet;
 USHORT g_rx_mgmt[16];
+UCHAR  g_jcap[8][20];                                   /* frames seen while a join is in progress: fc0 fc1 chan rssi len(2) a1(6) a2(6) (not beacons / probe responses) */
+USHORT g_jcap_n, g_jcap_bcn, g_jcap_all;
 USHORT g_rx_8023, g_tx_8023;
 USHORT g_rx_eapol, g_rx_ndis, g_rx_nobuf, g_rx_data, g_rx_drop[8], g_tx_data, g_tx_busy;
 
@@ -897,6 +899,20 @@ void sta_rx_frame(UCHAR FAR *f, USHORT len, UCHAR chan, short rssi, USHORT rxfla
    USHORT hl, elen;
    int    bi;
 
+   if (g_prepared && !g_joined) {                       /* diagnostics: what arrives while we wait for the auth / assoc reply */
+      g_jcap_all++;
+      if (len >= 16 && (f[0] == 0x80 || f[0] == 0x50))
+         g_jcap_bcn++;
+      else if (len >= 16) {
+         UCHAR FAR *c = (UCHAR FAR *)g_jcap[g_jcap_n & 7];
+
+         c[0] = f[0]; c[1] = f[1]; c[2] = chan; c[3] = (UCHAR)rssi;
+         c[4] = (UCHAR)len; c[5] = (UCHAR)(len >> 8);
+         fmemcpy(c + 6, f + 4, 6);
+         fmemcpy(c + 12, f + 10, 6);
+         g_jcap_n++;
+      }
+   }
    if (len < 24)
       return;
    fc0 = f[0];

@@ -177,9 +177,9 @@ int iwl_mem_wr32(ULONG addr, ULONG v)
 USHORT g_cmdq, g_alive, g_alive_ok, g_rfkill, g_fw_error, g_intmask_on, g_fw_chunk_done, g_pnvm_complete;
 ULONG  g_sched_base, g_hw_rev, g_hw_rf_id, g_err_table, g_umac_err_table;
 ULONG  g_sku_id[3];
-static ULONG  g_intmask;
+ULONG  g_intmask;
 static USHORT g_trans_on;                       /* registers mapped, device powered: interrupts may be ours */
-static USHORT g_irq_masked;
+USHORT g_irq_masked;
 static USHORT g_auxq, g_dataq;
 void   iwl_cmd_answer(USHORT code, UCHAR idx, UCHAR flags, UCHAR FAR *p, USHORT len);                  /* DQA: aux 1, data 5..8; legacy: aux 15, data 0..3       */
 extern ULONG g_join_ms, g_crash_after;
