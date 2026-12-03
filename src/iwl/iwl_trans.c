@@ -261,14 +261,27 @@ int iwl_trans_alloc(void)
    USHORT i;
    int    dqa = FW_CAPA(CAPA_DQA_SUPPORT);
 
-   g_cmdq  = (USHORT)((dqa || IWL_IS_GEN2(g_cfg->family)) ? DQA_CMD_QUEUE : LEGACY_CMD_QUEUE);
-   g_auxq  = (USHORT)(dqa ? DQA_AUX_QUEUE : LEGACY_AUX_QUEUE);
-   g_dataq = (USHORT)(dqa ? DQA_MIN_MGMT_QUEUE : 0);
-   g_txq[0].qid = g_cmdq;
-   g_txq[1].qid = g_auxq;
-   for (i = 0; i < 4; i++)
-      g_txq[2 + i].qid = (USHORT)(g_dataq + i);
-   g_txq[QI_AGG].qid = (USHORT)(dqa ? DQA_MIN_DATA_QUEUE : 0xFFFF);   /* transmit aggregation needs DQA firmware */
+   if (IWL_IS_DVM(g_cfg->family)) {
+      g_cmdq  = DVM_CMD_QUEUE;
+      g_auxq  = 0xFFFF;
+      g_dataq = 0;
+      g_txq[0].qid = DVM_CMD_QUEUE;               /* queue 4: host commands                                 */
+      g_txq[1].qid = 0;                           /* queue 0: AC_BK                                         */
+      g_txq[2].qid = 1;                           /* queue 1: AC_BE (QI_BE, 32 TX_SLOT_SZ slots)            */
+      g_txq[3].qid = 2;                           /* queue 2: AC_VI                                         */
+      g_txq[4].qid = 3;                           /* queue 3: AC_VO                                         */
+      g_txq[5].qid = 5;                           /* queue 5: HCCA                                          */
+      g_txq[QI_AGG].qid = 0xFFFF;
+   } else {
+      g_cmdq  = (USHORT)((dqa || IWL_IS_GEN2(g_cfg->family)) ? DQA_CMD_QUEUE : LEGACY_CMD_QUEUE);
+      g_auxq  = (USHORT)(dqa ? DQA_AUX_QUEUE : LEGACY_AUX_QUEUE);
+      g_dataq = (USHORT)(dqa ? DQA_MIN_MGMT_QUEUE : 0);
+      g_txq[0].qid = g_cmdq;
+      g_txq[1].qid = g_auxq;
+      for (i = 0; i < 4; i++)
+         g_txq[2 + i].qid = (USHORT)(g_dataq + i);
+      g_txq[QI_AGG].qid = (USHORT)(dqa ? DQA_MIN_DATA_QUEUE : 0xFFFF);   /* transmit aggregation needs DQA firmware */
+   }
    if (IWL_IS_GEN2(g_cfg->family))
       g_txq[QI_BE].qid = 0xFFFF;                   /* the firmware numbers the data queue when it creates it */
    if (g_alloc_done)
@@ -433,6 +446,7 @@ static void rx_init(void)
    iwl_wr(FH_MEM_RCSR_CHNL0_CONFIG_REG,
           FH_RCSR_RX_CONFIG_CHNL_EN_ENABLE_VAL | FH_RCSR_CHNL0_RX_IGNORE_RXF_EMPTY |
           FH_RCSR_CHNL0_RX_CONFIG_IRQ_DEST_INT_HOST_VAL |
+          (IWL_IS_DVM(g_cfg->family) ? 0x00008000UL : 0UL) |   /* 6000-series: SINGLE_FRAME                   */
           ((ULONG)RX_RB_TIMEOUT << FH_RCSR_RX_CONFIG_REG_IRQ_RBTH_POS) |
           FH_RCSR_RX_CONFIG_REG_VAL_RB_SIZE_4K |
           ((ULONG)RX_QUEUE_SIZE_LOG << FH_RCSR_RX_CONFIG_RBDCB_SIZE_POS));
@@ -462,8 +476,7 @@ static void rx_buffer(USHORT i)
       if (lnf == FH_RSCSR_FRAME_INVALID)
          break;
       plen = (USHORT)(lnf & FH_RSCSR_FRAME_SIZE_MSK);   /* header + data                                    */
-      code = WIDE_ID(p[5] & 0x1F, p[4]);                /* hdr.flags carries the group of a wide id (and the
-                                                         * CMD_FAILED bit 40h, kept out of the id)           */
+      code = (USHORT)(IWL_IS_DVM(g_cfg->family) ? p[4] : WIDE_ID(p[5] & 0x1F, p[4]));   /* 6000 has no wide groups; MVM masks CMD_FAILED bit 40h */
       if (p[7] == 0 && p[6] == 0 && code == 0)          /* qid, idx, code all zero: end of the packets       */
          break;
       total = (USHORT)(plen + 4);
@@ -673,7 +686,7 @@ static int apm_init(void)
    }
    if (IWL_IS_GEN2(g_cfg->family))
       dd_iodelay(200);                            /* bisr_workaround: BISR shift to finish                  */
-   if (g_cfg->family == IWL_FAM_7000) {          /* DMA clock, L1-Active off, RF-kill interrupt in APMG   */
+   if (g_cfg->family <= IWL_FAM_7000) {          /* DMA clock, L1-Active off, RF-kill interrupt in APMG   */
       iwl_prph_wr(PRPH_APMG_CLK_EN_REG, 0x00000200UL);   /* APMG_CLK_VAL_DMA_CLK_RQT                       */
       dd_iodelay(20);
       iwl_prph_set(PRPH_APMG_PCIDEV_STT_REG, 0x00000800UL);   /* APMG_PCIDEV_STT_VAL_L1_ACT_DIS            */
@@ -794,7 +807,7 @@ void iwl_stop_device(void)
    if (IWL_IS_GEN2(g_cfg->family))
       iwl22_free_all();
    reset_rings();
-   if (g_cfg->family == IWL_FAM_7000) {
+   if (g_cfg->family <= IWL_FAM_7000) {
       iwl_prph_wr(0x3008UL, 0x00000200UL);       /* APMG_CLK_DIS_REG: DMA clock off                        */
       dd_iodelay(5);
    }
@@ -813,6 +826,11 @@ void iwl_stop_device(void)
 static void nic_config(void)
 {
    ULONG pc = g_fw.phy_config, v, mask, reg = 0;
+
+   if (IWL_IS_DVM(g_cfg->family)) {
+      iwl6_nic_config();
+      return;
+   }
 
    reg |= ((g_hw_rev >> 2) & 3UL) << 2;           /* MAC step                                              */
    reg |= (g_hw_rev & 3UL);                       /* MAC dash                                              */
@@ -843,8 +861,14 @@ static int tx_init(void)
       if (g_txq[i].ok && q < 16)
          iwl_wr((USHORT)(FH_MEM_CBBC_0_15 + q * 4), g_txq[i].tfd.phys >> 8);
    }
-   prph_wr_unlocked(SCD_GP_CTRL, prph_rd_unlocked(SCD_GP_CTRL) |
-                    SCD_GP_CTRL_AUTO_ACTIVE_MODE | SCD_GP_CTRL_ENABLE_31_QUEUES);
+   if (IWL_IS_DVM(g_cfg->family)) {
+      for (i = 0; i < FH_TCSR_CHNL_NUM; i++)
+         iwl_wr(FH_TCSR_CHNL_TX_CONFIG_REG(i),
+                FH_TCSR_TX_CONFIG_REG_VAL_DMA_CHNL_ENABLE | FH_TCSR_TX_CONFIG_REG_VAL_DMA_CREDIT_ENABLE);
+   } else {
+      prph_wr_unlocked(SCD_GP_CTRL, prph_rd_unlocked(SCD_GP_CTRL) |
+                       SCD_GP_CTRL_AUTO_ACTIVE_MODE | SCD_GP_CTRL_ENABLE_31_QUEUES);
+   }
    iwl_nic_unlock();
    return 0;
 }
@@ -853,7 +877,7 @@ static int nic_init(void)
 {
    if (apm_init())
       return -1;
-   if (g_cfg->family == IWL_FAM_7000)
+   if (g_cfg->family <= IWL_FAM_7000)
       iwl_prph_wr(PRPH_APMG_PS_CTRL_REG, (iwl_prph_rd(PRPH_APMG_PS_CTRL_REG) & ~0x03000000UL));   /* VMAIN */
    if (!IWL_IS_AX210(g_cfg->family))
       nic_config();
@@ -875,7 +899,7 @@ static int nic_init(void)
 /* ---- firmware download (FH service channel) ------------------------------------------------------------ */
 static int load_chunk(ULONG dst, USHORT n)
 {
-   int ext = (dst >= FW_MEM_EXTENDED_START && dst <= FW_MEM_EXTENDED_END);
+   int ext = (!IWL_IS_DVM(g_cfg->family) && dst >= FW_MEM_EXTENDED_START && dst <= FW_MEM_EXTENDED_END);
 
    if (ext)
       iwl_prph_set(PRPH_LMPM_CHICK, PRPH_LMPM_CHICK_EXTENDED_ADDR_SPACE);
@@ -1006,7 +1030,7 @@ int iwl_load_ucode(USHORT type)
    if (IWL_IS_GEN2(g_cfg->family)) {              /* the context-info boot (iwl_gen2.c: gen2 + AX210 gen3) */
       if (iwl22_boot(type))
          return -5;
-   } else if (g_cfg->family == IWL_FAM_7000) {
+   } else if (g_cfg->family <= IWL_FAM_7000) {
       if (load_firmware_7000(type))
          return -3;
    } else if (g_cfg->family != IWL_FAM_8000 && g_cfg->family != IWL_FAM_9000)
@@ -1057,6 +1081,9 @@ int iwl_post_alive(void)
 {
    USHORT ch;
    ULONG  base;
+
+   if (IWL_IS_DVM(g_cfg->family))
+      return iwl6_post_alive(g_sched.phys);
 
    if (!iwl_nic_lock())
       return -1;
@@ -1162,6 +1189,16 @@ static void sched_update(USHORT qid, USHORT idx, UCHAR sta, USHORT len)
    if (g_fw.capaflags & UCODE_TLV_FLAGS_DW_BC_TABLE)
       len = (USHORT)((len + 3) >> 2);
    v = (USHORT)(((USHORT)sta << 12) | len);
+   put16(bc + idx * 2, v);
+   if (idx < TFD_QUEUE_SIZE_BC_DUP)
+      put16(bc + (TFD_QUEUE_SIZE_MAX + idx) * 2, v);
+}
+
+static void sched_reset(USHORT qid, USHORT idx)
+{
+   UCHAR FAR *bc = DPTR(g_sched) + qid * (TFD_QUEUE_BC_SIZE * 2);
+   USHORT v = (USHORT)((get16(bc + idx * 2) & 0xF000U) | 1U);
+
    put16(bc + idx * 2, v);
    if (idx < TFD_QUEUE_SIZE_BC_DUP)
       put16(bc + (TFD_QUEUE_SIZE_MAX + idx) * 2, v);
@@ -1428,7 +1465,7 @@ UCHAR FAR *iwl_txq_slot(USHORT qi, USHORT *idx, ULONG *phys)
 /* cmdlen: header + tx command + 802.11 header + pad (TB0 16 bytes, TB1 the rest), paylen at offset 256 (TB2);
  * totlen: the frame length the scheduler is told (header + payload + MIC). bell 0: only queue it (an aggregation
  * queue whose firmware setup is not complete yet). */
-int iwl_txq_kick(USHORT qi, USHORT idx, USHORT cmdlen, USHORT paylen, USHORT totlen, USHORT dobell)
+int iwl_txq_kick_sta(USHORT qi, USHORT idx, USHORT cmdlen, USHORT paylen, USHORT totlen, UCHAR sta, USHORT dobell)
 {
    txq_t *q = &g_txq[qi];
    USHORT s = (USHORT)(idx & (TX_SLOTS - 1));
@@ -1452,7 +1489,7 @@ int iwl_txq_kick(USHORT qi, USHORT idx, USHORT cmdlen, USHORT paylen, USHORT tot
    a[1] = ph + 16;  n[1] = (USHORT)(cmdlen - 16);
    a[2] = ph + 256; n[2] = paylen;
    tfd_set(q, idx, (USHORT)(paylen ? 3 : 2), (ULONG FAR *)a, (USHORT FAR *)n);
-   sched_update(q->qid, idx, STATION_ID, totlen);
+   sched_update(q->qid, idx, sta, totlen);
    q->busy[s] = 1;
    if (dobell)
       kick(q);
@@ -1461,6 +1498,11 @@ int iwl_txq_kick(USHORT qi, USHORT idx, USHORT cmdlen, USHORT paylen, USHORT tot
       q->cur = (USHORT)((q->cur + 1) & (TFD_QUEUE_SIZE_MAX - 1));
    }
    return 0;
+}
+
+int iwl_txq_kick(USHORT qi, USHORT idx, USHORT cmdlen, USHORT paylen, USHORT totlen, USHORT dobell)
+{
+   return iwl_txq_kick_sta(qi, idx, cmdlen, paylen, totlen, STATION_ID, dobell);
 }
 
 void iwl_txq_bell(USHORT qi)
@@ -1535,6 +1577,8 @@ void iwl_tx_reclaim(UCHAR qid, UCHAR idx)
 
    if (!q || !q->nslot || q == &g_txq[0] || q == &g_txq[QI_AGG])
       return;                                     /* the aggregation queue is reclaimed by block-ack / ssn  */
+   if (IWL_IS_DVM(g_cfg->family))
+      sched_reset(qid, idx);
    s = (USHORT)(idx & (TX_SLOTS - 1));
    if (q->busy[s]) {
       q->busy[s] = 0;

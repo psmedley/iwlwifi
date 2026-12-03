@@ -23,8 +23,11 @@ static ULONG  g_last_fw_err, g_last_fw_err_cmd;
 /* ---- antennas --------------------------------------------------------------------------------------- */
 UCHAR iwl_valid_tx_ant(void)
 {
-   UCHAR a = (UCHAR)((g_fw.phy_config >> FW_PHY_CFG_TX_CHAIN_POS) & 0xF);
+   UCHAR a;
 
+   if (g_cfg && IWL_IS_DVM(g_cfg->family))
+      return g_nvm_tx_ant ? g_nvm_tx_ant : (UCHAR)ANT_A;
+   a = (UCHAR)((g_fw.phy_config >> FW_PHY_CFG_TX_CHAIN_POS) & 0xF);
    if (g_nvm_tx_ant)
       a &= g_nvm_tx_ant;
    return a ? a : (UCHAR)ANT_A;
@@ -32,8 +35,11 @@ UCHAR iwl_valid_tx_ant(void)
 
 UCHAR iwl_valid_rx_ant(void)
 {
-   UCHAR a = (UCHAR)((g_fw.phy_config >> FW_PHY_CFG_RX_CHAIN_POS) & 0xF);
+   UCHAR a;
 
+   if (g_cfg && IWL_IS_DVM(g_cfg->family))
+      return g_nvm_rx_ant ? g_nvm_rx_ant : (UCHAR)ANT_A;
+   a = (UCHAR)((g_fw.phy_config >> FW_PHY_CFG_RX_CHAIN_POS) & 0xF);
    if (g_nvm_rx_ant)
       a &= g_nvm_rx_ant;
    return a ? a : (UCHAR)ANT_A;
@@ -281,6 +287,10 @@ static int setup_paging(void)
 /* ---- notifications and answers --------------------------------------------------------------------------- */
 void iwl_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
 {
+   if (g_cfg && IWL_IS_DVM(g_cfg->family)) {
+      iwl6_rx_pkt(code, qid, idx, p, len);
+      return;
+   }
    (void)idx;
    switch (code) {
    case CMD_ALIVE:
@@ -627,6 +637,8 @@ int hw_up(void)
    step(1);
    if (!g_cfg)
       return fail("no supported adapter", 0UL);
+   if (IWL_IS_DVM(g_cfg->family))
+      return iwl6_up();
    if (!g_fwblob.done)
       return fail("the firmware file has not been written to the device", 0UL);
    step(2);
@@ -754,7 +766,25 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
    ps("API="); for (i = 0; i < 8; i++) ph(g_fw.api[7 - i], 2);
    ps(" CAPA="); for (i = 0; i < 16; i++) ph(g_fw.capa[15 - i], 2); ps(" SCANCH="); ph(g_fw.n_scan_channels, 2); nl();
    ps("HWREV="); ph(g_hw_rev, 8);
-   if (g_hw_rf_id) { ps(" RFID="); ph(g_hw_rf_id, 8); }
+   if (g_cfg && IWL_IS_DVM(g_cfg->family))
+      iwl6_status(ps, ph, nl);
+   if (g_cfg && IWL_IS_GEN2(g_cfg->family)) {
+      ULONG mt = (g_hw_rev & 0x000FFF0UL) >> 4;
+      const char *mn = (mt == 0x351UL) ? "(QuZ)" : (mt == 0x332UL) ? "(QuC0)" : (mt == 0x331UL) ? "(QuB0)" :
+                       (mt == 0x340UL) ? "(CC)" : (mt == 0x370UL) ? "(So)" : (mt == 0x420UL) ? "(Ty)" : (const char *)0;
+
+      if (mn)
+         ps(mn);
+   }
+   if (g_hw_rf_id) {
+      ULONG rt = (g_hw_rf_id & 0x0FFF000UL) >> 12;
+      const char *rn = (rt == 0x105UL) ? "(JF2)" : (rt == 0x108UL) ? "(JF1)" : (rt == 0x10AUL) ? "(HR2)" :
+                       (rt == 0x10CUL) ? "(HR1)" : (rt == 0x10DUL) ? "(GF)" : (rt == 0x10EUL) ? "(GF4)" : (const char *)0;
+
+      ps(" RFID="); ph(g_hw_rf_id, 8);
+      if (rn)
+         ps(rn);
+   }
    ps(" GP_CNTRL="); ph(g_nbarsel ? iwl_rd(CSR_GP_CNTRL) : 0UL, 8);
    ps(" CSR_INT="); ph(g_nbarsel ? iwl_rd(CSR_INT) : 0UL, 8); ps(" RFKILL="); ph(g_rfkill, 1);
    ps(" ALIVE="); ph(g_alive, 1); ph(g_alive_ok, 1); ps(" ERRTBL="); ph(g_err_table, 8);
@@ -828,6 +858,8 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
       for (k = 0; k < n; k++) { USHORT i = (USHORT)((g_txlog_n > 16 ? g_txlog_n + k : k) & 15); ps(" "); ph(g_txlog[i][0], 4); ps("/"); ph(g_txlog[i][1], 4); }
       nl();
    }
+   if (g_cfg && IWL_IS_DVM(g_cfg->family))
+      iwl6_status(ps, ph, nl);
    if (g_cfg && IWL_IS_GEN2(g_cfg->family)) {
       USHORT k;
       extern UCHAR g_scan_dump[64], g_ba_dump[48], g_txr_dump[48], g_addba_txr[48], g_rxact[8][22];
@@ -878,6 +910,8 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
    ps(" CRC="); ph(g_rx_crc, 4); ps(" DECFAIL="); ph(g_rx_decfail, 4); ps(" TXOK="); ph(g_tx_ok, 4);
    ps(" TXFAIL="); ph(g_tx_fail, 4); ps(" TXQ="); ph(iwl_txq_queued(QI_BE), 2); nl();
    ps("POWER save="); ph(g_powersave, 1); nl();
+   if (g_cfg && IWL_IS_DVM(g_cfg->family))
+      iwl6_status(ps, ph, nl);
    if (g_cfg && IWL_IS_GEN2(g_cfg->family)) {
       USHORT k;
 

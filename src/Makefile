@@ -8,7 +8,7 @@ AFLAGS = -5p -bt=os2 -zq -i=os2
 ASM    = startup16 ndis16 rt32 end16
 OS2C   = strat pci mem ndis genmac dbg
 WLANC  = sta
-IWLC   = iwl_cfg iwl_fw iwl_trans iwl_mvm iwl_nvm iwl_phydb iwl_scan iwl_agg iwl_ctxt iwl_gen2 iwl_mac
+IWLC   = iwl_cfg iwl_fw iwl_trans iwl_mvm iwl_dvm iwl_nvm iwl_phydb iwl_scan iwl_agg iwl_ctxt iwl_gen2 iwl_mac
 HDRS   = os2/kee.h os2/drv.h os2/os2dd.h os2/ndis.h wlan/hw.h wlan/wlan.h iwl/iwl.h
 
 OBJS   = $(addprefix obj/,$(addsuffix .obj,$(ASM) $(OS2C) $(WLANC) $(IWLC)))
