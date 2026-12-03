@@ -156,4 +156,4 @@ void   __cdecl dd_hook_c(void);
 
 #endif
 
-extern USHORT g_msi_sirq, g_irq_calls;
+extern USHORT g_msi_sirq, g_irq_calls, g_msi_ar, g_irq_ret;

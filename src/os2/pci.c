@@ -16,7 +16,7 @@ USHORT g_pci_ven, g_pci_dev, g_pci_subven, g_pci_subdev;
 UCHAR  g_pci_rev, g_pci_irq, g_pci_pin, g_irq_force;
 UCHAR  g_msi, g_msi_irq, g_nomsi, g_norm, g_msitest;                      /* MSI vector obtained from ACPI.PSD; PROTOCOL.INI MSI = 0 turns it off */
 USHORT g_psd_attach_rc = 0xFFFF, g_msi_stage;
-USHORT g_msi_sirq = 0xEEEE, g_irq_calls;
+USHORT g_msi_sirq = 0xEEEE, g_irq_calls, g_msi_ar = 0xEEEE, g_irq_ret = 0xEEEE;
 long   g_msi_rc = -99;
 ULONG  g_psd_tbl;
 ULONG  g_bar0;
@@ -532,26 +532,32 @@ int irq_hook(void)
    g_irq_calls++;
    if (g_irq_hooked)
       return 0;
-   if (g_msitest && !g_nomsi && !g_msi && msi_alloc(&mv) == 0) {   /* MSI=2: allocate only, never release (PsdMsiRelease traps), stay on the legacy path */
+   if (!g_nomsi && !g_irq_force) {
+      int ar = 0;
+      if (!g_msi)
+         ar = msi_alloc(&mv);
+      else
+         mv = g_msi_irq;
+      g_msi_ar = (USHORT)ar;
       g_msi_irq = mv;
-      g_msi_stage = 6;
-      g_nomsi = 1;
-   }
-   if (!g_nomsi && !g_irq_force && (g_msi ? (mv = g_msi_irq, 0) : msi_alloc(&mv)) == 0) {
-      KernSerialize16BitDD();
-      g_msi_irq = mv;
-      rc = dd_dh_setirq(dd_irq_offset(), mv, 0);
-      KernUnserialize16BitDD();
-      g_msi_sirq = rc;
-      if (rc == 0) {
-         g_msi = 1;
-         g_msi_irq = mv;
-         g_pci_irq = mv;
-         g_irq_hooked = 1;
-         rm_irq_register(mv, 0);
-         goto hooked;
+      if (ar == 0 && g_msitest) {                      /* MSI=2: allocate only, stay on the legacy path */
+         g_msi_stage = 6;
+         g_nomsi = 1;
+      } else if (ar == 0) {
+         g_msi_stage = 7;
+         KernSerialize16BitDD();
+         rc = dd_dh_setirq(dd_irq_offset(), mv, 0);
+         KernUnserialize16BitDD();
+         g_msi_sirq = rc;
+         if (rc == 0) {
+            g_msi = 1;
+            g_pci_irq = mv;
+            g_irq_hooked = 1;
+            rm_irq_register(mv, 0);
+            goto hooked;
+         }
+         g_msi_stage = 5;                              /* vector allocated but SetIRQ refused: fall back to the legacy line */
       }
-      g_msi_stage = 5;                                 /* vector allocated but SetIRQ refused: fall back to the legacy line */
    }
    if (g_pci_irq == 0 || g_pci_irq == 0xFF)
       return -1;
