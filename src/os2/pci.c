@@ -13,7 +13,7 @@
 
 USHORT g_pci_bdf = 0xFFFF;
 USHORT g_pci_ven, g_pci_dev, g_pci_subven, g_pci_subdev;
-UCHAR  g_pci_rev, g_pci_irq, g_irq_force;
+UCHAR  g_pci_rev, g_pci_irq, g_pci_pin, g_irq_force;
 UCHAR  g_msi, g_msi_irq, g_nomsi;                      /* MSI vector obtained from ACPI.PSD; PROTOCOL.INI MSI = 0 turns it off */
 USHORT g_psd_attach_rc = 0xFFFF, g_msi_stage;
 long   g_msi_rc = -99;
@@ -96,6 +96,7 @@ int pci_find(void)
                g_pci_subdev = sub.w[1];
                r.l          = cfg_rd(bdf, 0x3C);
                g_pci_irq    = r.b[0];
+               g_pci_pin    = r.b[1];
                r.l          = cfg_rd(bdf, 0x10);
                g_bar0       = r.l & 0xFFFFFFF0UL;
                if ((r.b[0] & 0x06) == 0x04 && cfg_rd(bdf, 0x14) != 0UL) {
@@ -286,6 +287,158 @@ void __cdecl dd_timer_c(void)
 /* ---- MSI through ACPI.PSD (the interface OS/2's own AHCI/NVMe/e1000 drivers use: PsdMsiAlloc in Drv32) --------------
  * msi_init (INIT time) attaches the ACPICA$ IDC. msi_alloc (bring-up) fetches the PSD function table, negotiates the interface
  * version and asks function 0 for one MSI vector for our bus/device/function; the PSD programs the card's MSI capability. */
+/* ---- Resource Manager registration (RESMGR$), the same calls Drv32's Rm1* wrappers make --------------------------------
+ * The structures live in the DATA16 block rm_blk (the RM wants 16:16 pointers). Layout of that 256-byte block: */
+#define RB_HDRV   0x00        /* ULONG driver handle                    */
+#define RB_HADP   0x04        /* ULONG adapter handle                   */
+#define RB_AHRES  0x08        /* AHRESOURCE: ULONG count, handles       */
+#define RB_DRV    0x20        /* DRIVERSTRUCT (28 bytes)                */
+#define RB_ADS    0x40        /* ADAPTERSTRUCT (24 bytes)               */
+#define RB_ADJ    0x58        /* ADJUNCT (10 bytes)                     */
+#define RB_RES    0x68        /* RESOURCESTRUCT (20 bytes)              */
+#define RB_HRES   0x80        /* ULONG resource handle (out)            */
+#define RB_NAME   0x90
+#define RB_DESC   0xA0
+#define RB_VEND   0xC0
+#define RB_ADESC  0xD0
+USHORT g_rm_stage;
+long   g_rm_rc = -1, g_rm_irq_rc = -1;
+static UCHAR *rb_lin;
+static ULONG  rb_far;
+
+static void rb_str(UCHAR off, const char *s)
+{
+   UCHAR *d = rb_lin + off;
+   while ((*d++ = (UCHAR)*s++) != 0) ;
+}
+
+static ULONG rb_rd(UCHAR off) { return *(ULONG *)(rb_lin + off); }
+static void  rb_wr16(USHORT off, USHORT v) { *(USHORT *)(rb_lin + off) = v; }
+static void  rb_wr32(USHORT off, ULONG v) { *(ULONG *)(rb_lin + off) = v; }
+
+/* RM calls take C-ordered argument bytes (first argument first) */
+static long rm_call2(ULONG fn, ULONG a, ULONG b)
+{
+   ULONG buf[2];
+   long  rc;
+   buf[0] = a; buf[1] = b;
+   KernSerialize16BitDD();
+   rc = (long)dd_rm_call(fn, buf, 8);
+   KernUnserialize16BitDD();
+   return rc;
+}
+
+static long rm_call2x(ULONG fn, ULONG a, ULONG b, ULONG c)
+{
+   ULONG buf[3];
+   long  rc;
+   buf[0] = a; buf[1] = b; buf[2] = c;
+   KernSerialize16BitDD();
+   rc = (long)dd_rm_call(fn, buf, 12);
+   KernUnserialize16BitDD();
+   return rc;
+}
+
+/* Register the driver and the adapter (PCI network controller) with the Resource Manager. INIT time. */
+void rm_register(void)
+{
+   ULONG buf[5];
+   long  rc;
+
+   g_rm_stage = 1;
+   if (dd_dh_attach_rm())
+      return;
+   rb_far = dd_rm16_far();
+   rb_lin = (UCHAR *)rt_virt16_to_lin(rb_far);
+   if (!rb_lin)
+      return;
+   g_rm_stage = 2;
+   rb_str(RB_NAME, "IWLWIFI.OS2");
+   rb_str(RB_DESC, "Intel WiFi NDIS driver");
+   rb_str(RB_VEND, "psmedley");
+   rb_str(RB_ADESC, hw_name());
+   rb_wr32(RB_DRV + 0, rb_far + RB_NAME);             /* DrvrName     */
+   rb_wr32(RB_DRV + 4, rb_far + RB_DESC);             /* DrvrDescript */
+   rb_wr32(RB_DRV + 8, rb_far + RB_VEND);             /* VendorName   */
+   rb_lin[RB_DRV + 12] = 1;                           /* MajorVer     */
+   rb_lin[RB_DRV + 13] = 0;                           /* MinorVer     */
+   rb_wr16(RB_DRV + 14, 2026);                        /* Date: year, month, day */
+   rb_lin[RB_DRV + 16] = 12;
+   rb_lin[RB_DRV + 17] = 1;
+   rb_wr16(RB_DRV + 18, 0);                           /* DrvrFlags  DRF_STATIC  */
+   rb_wr16(RB_DRV + 20, 4);                           /* DrvrType   DRT_NETWORK */
+   rb_wr16(RB_DRV + 22, 0);                           /* DrvrSubType            */
+   rb_wr32(RB_DRV + 24, 0);                           /* DrvrCallback           */
+   rc = rm_call2(2, rb_far + RB_DRV, rb_far + RB_HDRV);          /* RMCreateDriver(pDriver, &hDriver) */
+   g_rm_rc = rc;
+   if (rc)
+      return;
+   g_rm_stage = 3;
+   rb_wr32(RB_ADJ + 0, 0);                            /* ADJUNCT: pNextAdj, AdjLength, AdjType, Adapter_Number */
+   rb_wr16(RB_ADJ + 4, 10);
+   rb_wr16(RB_ADJ + 6, 2);                            /* ADJ_ADAPTER_NUMBER */
+   rb_wr16(RB_ADJ + 8, 0);
+   rb_wr32(RB_ADS + 0, rb_far + RB_ADESC);            /* AdaptDescriptName */
+   rb_wr16(RB_ADS + 4, 0);                            /* AdaptFlags: AS_NO16MB_ADDRESS_LIMIT */
+   rb_wr16(RB_ADS + 6, 2);                            /* BaseType AS_BASE_NETWORK */
+   rb_wr16(RB_ADS + 8, 0x80);                         /* SubType  AS_SUB_OTHER (wireless) */
+   rb_wr16(RB_ADS + 10, 0);                           /* InterfaceType */
+   rb_wr16(RB_ADS + 12, 4);                           /* HostBusType AS_HOSTBUS_PCI */
+   rb_wr16(RB_ADS + 14, 0x30);                        /* HostBusWidth 32 bit */
+   rb_wr32(RB_ADS + 16, rb_far + RB_ADJ);             /* pAdjunctList */
+   rb_wr32(RB_ADS + 20, 0);
+   rb_wr32(RB_AHRES, 0);                              /* no resources yet: the interrupt is added once it is hooked */
+   /* RMCreateAdapter(hDriver, &hAdapter, pAdapter, hDevice, pAhResources) */
+   buf[0] = rb_rd(RB_HDRV);
+   buf[1] = rb_far + RB_HADP;
+   buf[2] = rb_far + RB_ADS;
+   buf[3] = 0;
+   buf[4] = rb_far + RB_AHRES;
+   KernSerialize16BitDD();
+   rc = (long)dd_rm_call(4, buf, 20);
+   KernUnserialize16BitDD();
+   g_rm_rc = rc;
+   if (rc)
+      return;
+   g_rm_stage = 4;
+}
+
+/* Add the interrupt we hooked (legacy line with its PCI pin, or the MSI vector) to the adapter's RM resources. */
+void rm_irq_register(UCHAR level, UCHAR shared)
+{
+   USHORT i;
+   long   rc;
+
+   if (g_rm_stage < 4)
+      return;
+   for (i = 0; i < 20; i += 4)
+      rb_wr32(RB_RES + i, 0);
+   rb_wr32(RB_RES + 0, 2);                            /* RS_TYPE_IRQ */
+   rb_wr16(RB_RES + 4, level);                        /* IRQLevel    */
+   rb_wr16(RB_RES + 6, g_msi ? 0 : g_pci_pin);        /* PCIIrqPin (1 = INTA ...), 0 for MSI */
+   rb_wr16(RB_RES + 8, shared ? 4 : 1);               /* RS_IRQ_SHARED / RS_IRQ_EXCLUSIVE */
+   rb_wr32(RB_HRES, 0);
+   rc = rm_call2x(8, rb_rd(RB_HDRV), rb_far + RB_HRES, rb_far + RB_RES);   /* RMAllocResource(hDriver, &hRes, pRes) */
+   g_rm_irq_rc = rc;
+   if (rc)
+      return;
+   {                                                   /* RMModifyResources(hDriver, hAdapter, RM_MODIFY_ADD, hRes) */
+      UCHAR a[16];
+      ULONG v;
+      USHORT k;
+
+      for (k = 0; k < 16; k++)
+         a[k] = 0;
+      v = rb_rd(RB_HDRV);   for (k = 0; k < 4; k++) a[k]     = (UCHAR)(v >> (8 * k));
+      v = rb_rd(RB_HADP);   for (k = 0; k < 4; k++) a[4 + k] = (UCHAR)(v >> (8 * k));
+      v = rb_rd(RB_HRES);   for (k = 0; k < 4; k++) a[10 + k] = (UCHAR)(v >> (8 * k));
+      KernSerialize16BitDD();
+      rc = (long)dd_rm_call(0x1B, a, 14);
+      KernUnserialize16BitDD();
+      g_rm_irq_rc = rc;
+   }
+}
+
 typedef int (__cdecl *PSDFN3)(void *addr, ULONG *count, UCHAR *irq);
 typedef int (__cdecl *PSDFN1)(void *arg);
 static UCHAR g_psd_ver[0x24];
@@ -350,6 +503,7 @@ int irq_hook(void)
          g_msi_irq = mv;
          g_pci_irq = mv;
          g_irq_hooked = 1;
+         rm_irq_register(mv, 0);
          goto hooked;
       }
       g_msi_stage = 5;                                 /* vector allocated but SetIRQ refused: fall back to the legacy line */
@@ -362,6 +516,7 @@ int irq_hook(void)
    if (rc)
       return -2;
    g_irq_hooked = 1;
+   rm_irq_register(g_pci_irq, 1);
 hooked:
    KernSerialize16BitDD();
    rc = dd_dh_settimer(dd_timer_offset());

@@ -62,6 +62,7 @@ CODE32 segment
         extrn TIMER32_            : far
         extrn thunk1632_devhelp   : far
         extrn thunk1632_psd       : far
+        extrn thunk1632_rm        : far
 CODE32 ends
 
 ; External 16-bit helpers in ndis16.asm and end16.asm
@@ -141,6 +142,13 @@ psd_pkt         db 1Dh, 0, 10h, 0, 0, 0, 0, 0
                 db 0, 0, 0, 0, 0, 88h, 9Fh, 0
                 db 0, 0, 0
 psd_res         db 10 dup (0)
+; Resource Manager (RESMGR$) IDC record and a scratch block for the RM structures (all RM pointers are 16:16 into DATA16)
+        public rm_name
+rm_name         db 'RESMGR$', 0
+        public rm_att
+rm_att          dw 6 dup (0)
+        public rm_blk
+rm_blk          db 256 dup (0)
 szHelpName      db 'IWLHLP$', 0
 szProtoIni      db '\IBMCOM\PROTOCOL.INI', 0
 
@@ -505,6 +513,27 @@ psd_idc_16 proc far
         pop     ds
         jmp     far ptr FLAT:thunk1632_psd
 psd_idc_16 endp
+
+; ---- Resource Manager IDC call (entered via far jmp from CODE32:RmCallT) ---------------------------------------
+; AX = RM function number; SP points at the C-style argument block. Reproduces the call frame the OS/2 RM entry expects
+; (the same sequence Drv32's CallRM uses). Returns EAX = RM return code (AX zero-extended).
+        align 2
+        public rm_idc_16
+rm_idc_16 proc far
+        mov     bx, DATA16
+        mov     ds, bx
+        mov     es, bx
+        push    cs
+        push    offset CODE16:@@rm_ret
+        enter   0, 0
+        sub     sp, 4
+        enter   0, 0
+        push    ax
+        call    dword ptr rm_att + 4
+@@rm_ret:
+        movzx   eax, ax
+        jmp     far ptr FLAT:thunk1632_rm
+rm_idc_16 endp
 
 ; ---- DevHlp 32->16 trampoline ------------------------------------------------------------
 ; Entered via far jmp from CODE32:DevHlp with stack already thunked to 16-bit.

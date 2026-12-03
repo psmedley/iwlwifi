@@ -23,7 +23,8 @@
    ; Optional: hook this interrupt line (decimal, 1-23) instead of the one the PCI configuration register names.
    ; Only for a card whose interrupts never arrive (the status shows IRQS=0000 although the card is busy);
    ; try the lines 16 to 23 one at a time. Leave it out otherwise.
-   ; IRQ = 18
+   ; MSI = 0         ; do not use the ACPI.PSD message-signalled interrupt (default: use it when the PSD offers one)
+; IRQ = 18
 
    ; Optional: join only an access point on this primary channel (testing).
    ; CHANNEL = 6

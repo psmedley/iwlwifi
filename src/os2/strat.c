@@ -178,6 +178,7 @@ void __cdecl rt_init32(FARPTR16 rp_fp16, USHORT data16_sel, USHORT off_init16, U
       return;
    }
    msi_init();
+   rm_register();
    ndis_set_irq(g_pci_irq);
    dd_step(3);
    if (STOP_HERE(3)) { g_init16->init_stop = 3; return; }

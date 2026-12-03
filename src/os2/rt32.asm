@@ -56,6 +56,9 @@ DATA16 segment
         extrn init16_gdt_sels         : word
         extrn psd_name                : byte
         extrn psd_att                 : word
+        extrn rm_name                 : byte
+        extrn rm_att                  : word
+        extrn rm_blk                  : byte
 DATA16 ends
 
 CODE16 segment
@@ -64,6 +67,7 @@ CODE16 segment
         extrn ctxhook_entry_16        : far
         extrn timer_entry_16          : far
         extrn psd_idc_16              : far
+        extrn rm_idc_16               : far
         extrn ndis16_tramp_rxchain    : far
         extrn ndis16_tramp_indcomplete: far
 CODE16 ends
@@ -88,6 +92,10 @@ DATA32 segment
 ndis16_rxchain_1632     dd offset CODE16:ndis16_tramp_rxchain
                         dw seg    CODE16:ndis16_tramp_rxchain
                         dw 0
+rm16_blk_far            dw offset DATA16:rm_blk         ; 16:16 pointer to DATA16:rm_blk (offset, selector)
+                        dw seg    DATA16:rm_blk
+rm_ret_save             dd 0
+rm_ebp_save             dd 0
 ndis16_indcomp_1632     dd offset CODE16:ndis16_tramp_indcomplete
                         dw seg    CODE16:ndis16_tramp_indcomplete
                         dw 0
@@ -574,6 +582,92 @@ thunk1632_psd:
         THUNK_TO_32
         ret
 PsdCall endp
+
+; ---- Resource Manager (RESMGR$) ----------------------------------------------------------------------------
+; USHORT __cdecl dd_dh_attach_rm(void)  DevHlp 2Ah AttachDD "RESMGR$" -> DATA16:rm_att. Returns 0 = ok.
+        align 4
+        public _dd_dh_attach_rm
+_dd_dh_attach_rm proc near
+        push    ebp
+        mov     ebp, esp
+        push    ebx
+        push    esi
+        push    edi
+        xor     esi, esi
+        mov     si, offset DATA16:rm_name
+        xor     edi, edi
+        mov     di, offset DATA16:rm_att
+        mov     edx, 2Ah
+        call    DevHlp
+        jc      short @@arm_bad
+        xor     eax, eax
+        jmp     short @@arm_out
+@@arm_bad:
+        mov     eax, 1
+@@arm_out:
+        pop     edi
+        pop     esi
+        pop     ebx
+        pop     ebp
+        ret
+_dd_dh_attach_rm endp
+
+; ULONG __cdecl dd_rm16_far(void): 16:16 pointer to the DATA16 scratch block (offset in the low word)
+        align 4
+        public _dd_rm16_far
+_dd_rm16_far proc near
+        mov     eax, dword ptr [rm16_blk_far]
+        ret
+_dd_rm16_far endp
+
+; ULONG __cdecl dd_rm_call(ULONG fn, const void *args, ULONG nbytes)
+; Copies 'nbytes' (multiple of 2) of C-ordered argument bytes onto the stack and calls the RM IDC entry with function 'fn'.
+        align 4
+        public _dd_rm_call
+_dd_rm_call proc near
+        push    ebp
+        mov     ebp, esp
+        push    ebx
+        push    esi
+        push    edi
+        mov     dword ptr [rm_ebp_save], ebp
+        mov     ecx, dword ptr [ebp + 16]
+        add     ecx, 3
+        and     ecx, 0FFFFFFFCh
+        sub     esp, ecx
+        mov     edi, esp
+        mov     esi, dword ptr [ebp + 12]
+        mov     ecx, dword ptr [ebp + 16]
+        add     ecx, 3
+        shr     ecx, 2
+        cld
+        rep     movsd
+        push    dword ptr [ebp + 8]
+        call    RmCallT
+        mov     ebp, dword ptr [rm_ebp_save]
+        lea     esp, [ebp - 12]
+        pop     edi
+        pop     esi
+        pop     ebx
+        pop     ebp
+        ret
+_dd_rm_call endp
+
+        align 4
+RmCallT proc near
+        pop     dword ptr [rm_ret_save]
+        THUNK_TO_16
+        pop     eax
+        jmp     far ptr CODE16:rm_idc_16
+        align 4
+        public thunk1632_rm
+thunk1632_rm:
+        THUNK_TO_32
+        mov     ecx, DOS32FLATDS
+        mov     ds, ecx
+        mov     es, ecx
+        jmp     dword ptr [rm_ret_save]
+RmCallT endp
 
 ; USHORT __cdecl dd_irq_offset(void): 16-bit offset of CODE16:irq_entry_16 for DevHlp_SetIRQ
 ; MUST use 16-bit "mov ax, offset" (LX 16-bit offset fixup src=0x05); a 32-bit "mov eax, offset"
