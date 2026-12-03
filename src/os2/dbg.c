@@ -1,60 +1,27 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * dbg.c - COM1 trace, small helpers, the device's read/write channel: firmware upload, status text, debug
- * commands. From qc_dbg.c of the QCA6174 driver (github.com/psmedley/qca6174).
- *
- * Writing to \DEV\WRND32$:
- *   - a stream whose first bytes the back end recognises (hw_fw_is_mine) is the firmware file; it is collected
- *     until the writer closes the device, then the adapter is started;
- *   - anything else is a debug command line: up, scan, join <ssid>, leave, r <hex> (results on COM1).
- * Reading \DEV\WRND32$ returns the driver state as KEY=VALUE lines, then end of file.
+ * dbg.c - COM1 trace, helpers, firmware upload, debug commands, and \DEV\WRND32$ status text.
  */
 #include "drv.h"
-extern ULONG g_authmode, g_encstat;
+
+extern ULONG  g_authmode, g_encstat;
+extern ULONG  g_cs32_start, g_cs32_len, g_ds32_start, g_ds32_len;
 USHORT sta_net_sec(USHORT i);
 
 ULONG g_last_err;
 char *g_last_err_txt = "";
 
-/* ---- helpers ------------------------------------------------------------------------------------------ */
-/* n / d by shift and subtract (no C runtime in a 16-bit driver: no 32-bit division helper) */
-ULONG u32_div(ULONG n, ULONG d)
-{
-   ULONG q = 0, r = 0;
-   USHORT i;
+/* ---- helpers (native 32-bit) -------------------------------------------------------- */
+ULONG  u32_div(ULONG n, ULONG d)            { return d ? (n / d) : 0UL; }
+void   put16(UCHAR *p, USHORT v)            { p[0] = (UCHAR)v; p[1] = (UCHAR)(v >> 8); }
+void   put32(UCHAR *p, ULONG v)             { p[0] = (UCHAR)v; p[1] = (UCHAR)(v >> 8); p[2] = (UCHAR)(v >> 16); p[3] = (UCHAR)(v >> 24); }
+USHORT get16(UCHAR *p)                      { return (USHORT)(p[0] | ((USHORT)p[1] << 8)); }
+ULONG  get32(UCHAR *p)                      { return (ULONG)p[0] | ((ULONG)p[1] << 8) | ((ULONG)p[2] << 16) | ((ULONG)p[3] << 24); }
 
-   if (!d)
-      return 0;
-   for (i = 0; i < 32; i++) {
-      r = (r << 1) | ((n & 0x80000000UL) ? 1UL : 0UL);
-      n <<= 1;
-      q <<= 1;
-      if (r >= d) {
-         r -= d;
-         q |= 1UL;
-      }
-   }
-   return q;
-}
+void fmemcpy(UCHAR *d, UCHAR *s, USHORT n)  { if (n) rt_movmem(d, s, n); }
+void fmemset(UCHAR *d, UCHAR c, USHORT n)   { if (n) rt_setmem(d, c, n); }
 
-void put16(UCHAR FAR *p, USHORT v) { p[0] = (UCHAR)v; p[1] = (UCHAR)(v >> 8); }
-void put32(UCHAR FAR *p, ULONG v)  { U32 u; u.l = v; p[0] = u.b[0]; p[1] = u.b[1]; p[2] = u.b[2]; p[3] = u.b[3]; }
-USHORT get16(UCHAR FAR *p)         { return (USHORT)(p[0] | (p[1] << 8)); }
-ULONG get32(UCHAR FAR *p)          { U32 u; u.b[0] = p[0]; u.b[1] = p[1]; u.b[2] = p[2]; u.b[3] = p[3]; return u.l; }
-
-void fmemcpy(UCHAR FAR *d, UCHAR FAR *s, USHORT n)
-{
-   if (n)
-      rt_movmem((PVOID)d, (PVOID)s, n);
-}
-
-void fmemset(UCHAR FAR *d, UCHAR c, USHORT n)
-{
-   if (n)
-      rt_setmem((PVOID)d, c, n);
-}
-
-int fmemeq(UCHAR FAR *a, UCHAR FAR *b, USHORT n)
+int fmemeq(UCHAR *a, UCHAR *b, USHORT n)
 {
    while (n--)
       if (*a++ != *b++)
@@ -62,7 +29,7 @@ int fmemeq(UCHAR FAR *a, UCHAR FAR *b, USHORT n)
    return 1;
 }
 
-/* ---- trace ------------------------------------------------------------------------------------------ */
+/* ---- trace -------------------------------------------------------------------------- */
 void tstr(const char *s)
 {
    while (*s)
@@ -71,24 +38,15 @@ void tstr(const char *s)
 
 void th8(UCHAR b)
 {
-   static char hx[] = "0123456789ABCDEF";
+   static const char hx[] = "0123456789ABCDEF";
 
    tcom(hx[(b >> 4) & 0x0F]);
    tcom(hx[b & 0x0F]);
 }
 
 void th16(USHORT w) { th8((UCHAR)(w >> 8)); th8((UCHAR)w); }
-
-void th32(ULONG v)
-{
-   U32 u;
-
-   u.l = v;
-   th16(u.w[1]);
-   th16(u.w[0]);
-}
-
-void tnl(void) { tcom(13); tcom(10); }
+void th32(ULONG v)  { th16((USHORT)(v >> 16)); th16((USHORT)v); }
+void tnl(void)      { tcom(13); tcom(10); }
 
 void dd_err(const char *what, ULONG v)
 {
@@ -102,9 +60,10 @@ void dd_err(const char *what, ULONG v)
    tnl();
 }
 
-/* ---- upload / command stream ------------------------------------------------------------------------ */
+/* ---- upload / command stream -------------------------------------------------------- */
 #define K_NONE  0
 #define K_FW    1
+#define K_PNVM  2
 #define K_TEXT  3
 
 static USHORT g_wr_sfn = 0xFFFF, g_wr_kind, g_wr_err;
@@ -114,7 +73,7 @@ static USHORT g_rd_sfn = 0xFFFF, g_rd_done;
 static ULONG  g_dbg_val, g_dbg_addr;
 static USHORT g_dbg_n;
 
-static ULONG hexval(char *p)
+static ULONG hexval(const char *p)
 {
    ULONG v = 0;
 
@@ -141,15 +100,15 @@ static void run_cmd(void)
       if (!g_hw_ready) { g_hw_failed = 0; hw_up(); }
    } else if (c[0] == 's' && c[1] == 'c') {
       if (g_hw_ready) hw_scan();
-   } else if (c[0] == 'j' && c[1] == 'o') {                  /* "join <ssid>": an UNENCRYPTED network          */
+   } else if (c[0] == 'j' && c[1] == 'o') {
       if (g_hw_ready) {
          char *q = c + 2;
          UCHAR n = 0;
 
          while (*q == ' ') q++;
          while (q[n] && n < 32) n++;
-         sta_set_want((UCHAR FAR *)q, n, 1);
-         tstr("[join rc "); th16((USHORT)(sta_join(0, 1) & 0xFFFF)); tstr(" fail "); th16(g_jfail); tcom(']'); tnl();
+         sta_set_want((UCHAR *)q, n, 1);
+         tstr("[join rc "); th16((USHORT)(sta_join(NULL, 1) & 0xFFFF)); tstr(" fail "); th16(g_jfail); tcom(']'); tnl();
       }
    } else if (c[0] == 'l' && c[1] == 'e') {
       if (g_hw_ready) sta_leave();
@@ -183,8 +142,15 @@ void dd_dev_close(USHORT sfn)
       th32(g_fwblob.len);
       tstr(g_wr_err ? " FAILED]" : " loaded]");
       tnl();
-      /* The file is in: start the chip now, so the real MAC is known before the protocol binds. */
-      if (!g_wr_err && !g_hw_ready && !g_hw_failed)
+      if (!g_wr_err && !g_hw_ready && !g_hw_failed && (!hw_pnvm_name() || g_pnvmblob.done))
+         hw_up();
+   } else if (g_wr_kind == K_PNVM) {
+      g_pnvmblob.done = (USHORT)(g_wr_err ? 0 : 1);
+      tstr("[pnvm ");
+      th32(g_pnvmblob.len);
+      tstr(g_wr_err ? " FAILED]" : " loaded]");
+      tnl();
+      if (!g_wr_err && !g_hw_ready && !g_hw_failed && g_fwblob.done)
          hw_up();
    } else if (g_wr_kind == K_TEXT && g_cmdn) {
       g_cmd[g_cmdn] = 0;
@@ -198,69 +164,74 @@ void dd_dev_close(USHORT sfn)
 
 void dd_dev_write(USHORT sfn, ULONG phys, USHORT n)
 {
-   static UCHAR head[32];
-   USHORT s, i;
+   UCHAR *va;
+   USHORT i;
 
    if (!n)
       return;
    nic_lock();
-   if (sfn != g_wr_sfn) {                        /* first write of this handle: what is it?                */
+   if (sfn != g_wr_sfn) {
+      UCHAR  head[32];
       USHORT k = (n < sizeof(head)) ? n : (USHORT)sizeof(head);
 
       g_wr_sfn = sfn;
       g_wr_err = 0;
       g_cmdn = 0;
-      rt_setmem((PVOID)head, 0, sizeof(head));
-      s = scr_map(SCR_B, phys, k);
-      if (s)
-         rt_movmem((PVOID)head, MAKEP(s, 0), k);
-      g_wr_kind = hw_fw_is_mine((UCHAR FAR *)head, k) ? K_FW : K_TEXT;
-      if (g_wr_kind == K_FW) {
+      rt_setmem(head, 0, sizeof(head));
+      va = (UCHAR *)phys_ioremap(phys, k);
+      if (va) {
+         rt_movmem(head, va, k);
+         phys_iounmap(va);
+      }
+      g_wr_kind = hw_fw_is_mine(head, k) ? K_FW : (hw_pnvm_is_mine(head, k) ? K_PNVM : K_TEXT);
+      if (g_wr_kind == K_FW || g_wr_kind == K_PNVM) {
          if (g_hw_ready) {
             tstr("[upload ignored: the adapter is running]");
             g_wr_err = 1;
          } else
-            blob_reset(&g_fwblob);
+            blob_reset(g_wr_kind == K_FW ? &g_fwblob : &g_pnvmblob);
       }
    }
    if (g_wr_kind == K_FW) {
       if (!g_wr_err && blob_write(&g_fwblob, phys, n))
          g_wr_err = 1;
+   } else if (g_wr_kind == K_PNVM) {
+      if (!g_wr_err && blob_write(&g_pnvmblob, phys, n))
+         g_wr_err = 1;
    } else {
-      s = scr_map(SCR_B, phys, n);
-      for (i = 0; s && i < n; i++) {
-         char c = ((char FAR *)MAKEP(s, 0))[i];
+      va = (UCHAR *)phys_ioremap(phys, n);
+      if (va) {
+         for (i = 0; i < n; i++) {
+            char c = (char)va[i];
 
-         if (c == '\r' || c == '\n') {
-            if (g_cmdn) {
-               g_cmd[g_cmdn] = 0;
-               run_cmd();
-               g_cmdn = 0;
-               s = scr_map(SCR_B, phys, n);      /* run_cmd may have used the scratch selector             */
-            }
-         } else if (g_cmdn < sizeof(g_cmd) - 1)
-            g_cmd[g_cmdn++] = c;
+            if (c == '\r' || c == '\n') {
+               if (g_cmdn) {
+                  g_cmd[g_cmdn] = 0;
+                  run_cmd();
+                  g_cmdn = 0;
+               }
+            } else if (g_cmdn < sizeof(g_cmd) - 1)
+               g_cmd[g_cmdn++] = c;
+         }
+         phys_iounmap(va);
       }
    }
    nic_unlock();
 }
 
-/* ---- status text ----------------------------------------------------------------------------------- */
-static char   g_txt[6144];
+/* ---- status text (16 KB in flat DATA32) --------------------------------------------- */
+static char   g_txt[16384];
 static USHORT g_tn;
 
 static void ps(const char *s) { while (*s && g_tn < sizeof(g_txt) - 1) g_txt[g_tn++] = *s++; }
-static void pfs(char FAR *s, USHORT max) { while (max-- && *s && g_tn < sizeof(g_txt) - 1) g_txt[g_tn++] = *s++; }
+static void pfs(char *s, USHORT max) { while (max-- && *s && g_tn < sizeof(g_txt) - 1) g_txt[g_tn++] = *s++; }
 static void ph(ULONG v, USHORT digits)
 {
-   static char hx[] = "0123456789ABCDEF";
-   U32 u;
+   static const char hx[] = "0123456789ABCDEF";
    USHORT i;
 
-   u.l = v;
    for (i = digits; i > 0; i--) {
-      USHORT sh = (USHORT)((i - 1) * 4);
-      USHORT d  = (USHORT)((sh >= 16 ? (u.w[1] >> (sh - 16)) : (u.w[0] >> sh)) & 15);
+      USHORT d = (USHORT)((v >> ((i - 1) * 4)) & 0x0FUL);
 
       if (g_tn < sizeof(g_txt) - 1) g_txt[g_tn++] = hx[d];
    }
@@ -269,7 +240,6 @@ static void nl(void) { ps("\r\n"); }
 
 extern USHORT g_hook_runs, g_lat_max, g_lat_n, g_busy_max;
 extern ULONG  g_lat_sum, g_busy_tot;
-extern ULONG  g_lat_sum;
 extern ULONG  g_oidlog[], g_oidlog_st[];
 extern UCHAR  g_oidlog_set[];
 extern USHORT g_oidlog_n, g_ioctl_n, g_bad_n, g_bad_cf;
@@ -281,11 +251,18 @@ static void build_status(void)
 
    g_tn = 0;
    ps("DRIVER=" DRV_NAME " " DRV_VERSION " " DRV_BUILD " built " __DATE__ " " __TIME__); nl();
+   ps("MIXED32 CODE="); ph(g_cs32_start, 8); ps(" LEN="); ph(g_cs32_len, 8);
+   ps(" DATA="); ph(g_ds32_start, 8); ps(" LEN="); ph(g_ds32_len, 8);
+   ps(" DMACHUNKS="); ph(dma_nchunks(), 2); ps(" DATA16SEL="); ph(g_data16_sel, 4); nl();
    ps("ADAPTER="); ps(hw_name()); nl();
    ps("PCI="); ph(g_pci_bdf, 4); ps(" ID="); ph(g_pci_ven, 4); ps(":"); ph(g_pci_dev, 4);
    ps(" SUB="); ph(g_pci_subven, 4); ps(":"); ph(g_pci_subdev, 4);
    ps(" REV="); ph(g_pci_rev, 2); ps(" IRQ="); ph(g_pci_irq, 2); ps(" BAR0="); ph(g_bar0, 8); nl();
    ps("FWFILE="); ps(hw_fw_name()); ps(" LEN="); ph(g_fwblob.len, 8); ps(g_fwblob.done ? " loaded" : " missing"); nl();
+   if (hw_pnvm_name() || g_pnvmblob.len) {
+      ps("PNVMFILE="); ps(hw_pnvm_name() ? hw_pnvm_name() : "(none)");
+      ps(" LEN="); ph(g_pnvmblob.len, 8); ps(g_pnvmblob.done ? " loaded" : " missing"); nl();
+   }
    ps("STATE="); ph(g_hw_state, 4); ps(g_hw_ready ? " READY" : (g_hw_failed ? " FAILED" : " DOWN")); nl();
    ps("MAC=");
    for (i = 0; i < 6; i++) { ph(g_mymac[i], 2); if (i < 5) ps(":"); }
@@ -299,7 +276,7 @@ static void build_status(void)
    {
       USHORT n = g_oidlog_n, first = (n > 16) ? (USHORT)(n - 16) : 0, k;
 
-      for (k = first; k < n; k++) {                       /* oldest first                                     */
+      for (k = first; k < n; k++) {
          ps(g_oidlog_set[k % 16] ? "SET " : "GET "); ph(g_oidlog[k % 16], 8);
          ps(" -> "); ph(g_oidlog_st[k % 16], 8); nl();
       }
@@ -322,8 +299,10 @@ static void build_status(void)
    }
    {
       extern USHORT g_lost_reason; extern UCHAR g_lost_fc;
+      extern ULONG g_lost_ms, g_join_ms;
 
-      ps("LOST last deauth(C0)/disassoc(A0) from the AP: frame="); ph(g_lost_fc, 2); ps(" reason="); ph(g_lost_reason, 4); { extern ULONG g_lost_ms, g_join_ms; ps(" ms_after_join="); ph(g_lost_ms - g_join_ms, 8); } nl();
+      ps("LOST last deauth(C0)/disassoc(A0) from the AP: frame="); ph(g_lost_fc, 2); ps(" reason="); ph(g_lost_reason, 4);
+      ps(" ms_after_join="); ph(g_lost_ms - g_join_ms, 8); nl();
    }
    {
       extern ULONG g_dlog_ms[8], g_join_ms;
@@ -365,11 +344,11 @@ static void build_status(void)
    ps("LAT irq2hook max="); ph(g_lat_max, 4); ps("ms n="); ph(g_lat_n, 4);
    ps(" avg="); ph(g_lat_n ? u32_div(g_lat_sum, g_lat_n) : 0, 4); ps("ms service busy total="); ph(g_busy_tot, 8);
    ps("ms worst-second="); ph(g_busy_max, 4); ps("ms hooks="); ph(g_hook_runs, 4); ps(" irqs="); ph(g_irq_count, 4); nl();
-   hw_status(ps, ph, nl);                                  /* the back end's own lines                         */
+   hw_status(ps, ph, nl);
    for (i = 0; i < g_nnet; i++) {
       ps("NET="); ph(g_net[i].ch, 2); ps(" ");
       ph((ULONG)(UCHAR)g_net[i].rssi, 2); ps(g_net[i].htc ? " HT " : " -- ");
-      pfs((char FAR *)g_net[i].ssid, g_net[i].len);
+      pfs(g_net[i].ssid, g_net[i].len);
       ps(" sec="); ph(sta_net_sec(i), 1); ps(" ielen="); ph(g_net[i].ielen, 3);
       { USHORT q; ps(" bssid="); for (q = 0; q < 6; q++) ph(g_net[i].bssid[q], 2); }
       nl();
@@ -378,18 +357,24 @@ static void build_status(void)
 
 USHORT dd_dev_read(USHORT sfn, ULONG phys, USHORT n)
 {
-   USHORT s, k;
+   UCHAR *va;
+   USHORT k;
 
    if (sfn == g_rd_sfn && g_rd_done)
-      return 0;                                   /* second read of the same open: end of file             */
-   g_rd_sfn = sfn;
+      return 0;
+   g_rd_sfn  = sfn;
    g_rd_done = 1;
    nic_lock();
    build_status();
    k = (g_tn < n) ? g_tn : n;
-   s = scr_map(SCR_B, phys, k);
-   if (s)
-      rt_movmem(MAKEP(s, 0), (PVOID)g_txt, k);
+   va = (UCHAR *)phys_ioremap(phys, k ? k : 1);
+   if (va) {
+      if (k)
+         rt_movmem(va, g_txt, k);
+      phys_iounmap(va);
+   } else {
+      k = 0;
+   }
    nic_unlock();
-   return s ? k : 0;
+   return k;
 }

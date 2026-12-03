@@ -992,16 +992,17 @@ static int tx_eth(UCHAR FAR *eth, USHORT len, USHORT flags)
    fmemcpy((UCHAR FAR *)g_hdr + 4, (UCHAR FAR *)g_jbssid, 6);      /* receiver = AP                        */
    fmemcpy((UCHAR FAR *)g_hdr + 10, eth + 6, 6);                    /* transmitter = source                 */
    fmemcpy((UCHAR FAR *)g_hdr + 16, eth, 6);                        /* destination                          */
-   seq_put((UCHAR FAR *)g_hdr);
    hl = 24;
    if (g_aggtx && g_jht && !(flags & HWTX_EAPOL)) {   /* QoS data, TID 0 (best effort): the aggregation candidate */
       g_hdr[0] = 0x88;
+      g_hdr[22] = g_hdr[23] = 0;                       /* back end assigns the TID 0 QoS sequence number    */
       g_hdr[24] = g_hdr[25] = 0;
       hl = 26;
       g_tx_qos++;
       if (g_atx == ATX_IDLE && !g_atx_pend && ++g_atx_cnt >= 24)
          g_atx_pend = 1;
-   }
+   } else
+      seq_put((UCHAR FAR *)g_hdr);
    {
       USHORT blen, n8023;
       UCHAR FAR *body = eth_to_llc(eth, len, &blen, &n8023);

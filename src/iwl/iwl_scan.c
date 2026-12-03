@@ -36,7 +36,7 @@ int iwl_scan_config(void)
    if (buf())
       return -1;
    c = DPTR(g_sbuf);
-   if (g_cfg->family == IWL_FAM_22000 && FW_API(56)) {   /* API_REDUCED_SCAN_CONFIG: enable_cam, promisc, bcast_sta_id (0xFF), reserved, tx_chains, rx_chains */
+   if (IWL_IS_GEN2(g_cfg->family) && FW_API(56)) {   /* API_REDUCED_SCAN_CONFIG: enable_cam, promisc, bcast_sta_id (0xFF), reserved, tx_chains, rx_chains */
       c[2] = (UCHAR)(g_cmdver[CV_SCANCFG] >= 5 ? 0 : 0xFF);   /* SCAN_CFG version 5 and up: the broadcast station field is deprecated */
       put32(c + 4, (ULONG)iwl_valid_tx_ant());
       put32(c + 8, (ULONG)iwl_valid_rx_ant());
@@ -187,7 +187,7 @@ int iwl_mac_probe_add(void);
 
 int hw_scan(void)
 {
-   USHORT var = (USHORT)(g_cfg->family == IWL_FAM_22000 ? g_scan_variant : 0);
+   USHORT var = (USHORT)(IWL_IS_GEN2(g_cfg->family) ? g_scan_variant : 0);
    UCHAR FAR *r, FAR *d, FAR *tail;
    USHORT base, tlen, n, i, ext = (USHORT)FW_API(API_SCAN_EXT_CHAN_VER), chanoff;
    USHORT gf;
@@ -237,13 +237,13 @@ int hw_scan(void)
       put32(r + 40, SCAN_PRIORITY_HIGH);
       if (FW_API(API_ADAPTIVE_DWELL_V2)) {
          r[16] = 10;                               /* active_dwell[LB]                                       */
-         if (g_cfg->family == IWL_FAM_22000) {
+         if (IWL_IS_GEN2(g_cfg->family)) {
             r[17] = 10;                            /* active_dwell[HB] (second LMAC)                         */
             r[18] = 8;                             /* v9: adwell_default_hb_n_aps (reserved in v8)            */
          }
          r[21] = 0x02;                             /* general_flags2: ALLOW_CHNL_REORDER                    */
          r[44] = 110;                              /* passive_dwell[LB]                                     */
-         if (g_cfg->family == IWL_FAM_22000)
+         if (IWL_IS_GEN2(g_cfg->family))
             r[45] = 110;                           /* passive_dwell[HB]                                     */
       } else {
          r[16] = 10; r[17] = 110; r[18] = 44;      /* active, passive, fragmented                           */
@@ -253,7 +253,7 @@ int hw_scan(void)
       put32(r + 28, SCAN_PRIORITY_HIGH);
    }
 
-   if (g_cfg->family == IWL_FAM_22000) {           /* Linux: IWL_SCAN_PRIORITY_EXT_6 for a regular scan       */
+   if (IWL_IS_GEN2(g_cfg->family)) {              /* Linux: IWL_SCAN_PRIORITY_EXT_6 for a regular scan       */
       put32(r + 8, 6UL);
       put32(r + 40, 6UL);
    }

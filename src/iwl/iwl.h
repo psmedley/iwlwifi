@@ -19,6 +19,9 @@
 #define IWL_FAM_8000    2                       /* 8260, 8265, 4165                                     */
 #define IWL_FAM_9000    3                       /* 9260, 9461, 9462, 9560                               */
 #define IWL_FAM_22000   4                       /* AX200 (gen2 transport: context information, TFH descriptors) */
+#define IWL_FAM_AX210   5                       /* AX210 / AX211 (gen3 context info, IML, PNVM, tx_cmd_gen3)    */
+#define IWL_IS_GEN2(f)  ((f) >= IWL_FAM_22000)
+#define IWL_IS_AX210(f) ((f) >= IWL_FAM_AX210)
 
 #define IWL_NVM         0                       /* NVM layouts (iwm: nvm_type)                           */
 #define IWL_NVM_EXT     1
@@ -32,6 +35,11 @@ typedef struct {
    USHORT nvm_max_section;                      /* bytes                                                  */
    char  *fw;                                   /* firmware file (linux-firmware name)                    */
    UCHAR  integrated;                           /* CNVi / SoC-attached part: 64-byte receive DMA chunks (RFH_GEN_CFG)  */
+   char  *pnvm;                                 /* external PNVM file (AX210/AX211), NULL if none         */
+   UCHAR  imr;                                  /* set IMR_DEBUG_EN in prph_scratch (AX211 51F1/7A70)     */
+   UCHAR  ltr_delay;                            /* SOC_CONFIGURATION_CMD LTR delay (0=none, 2=2500 us)    */
+   UCHAR  low_latency;                          /* SOC_CONFIGURATION_CMD LOW_LATENCY flag                 */
+   USHORT xtal_latency;                         /* SOC_CONFIGURATION_CMD XTAL latency (us)                */
 } iwl_cfg_t;
 
 typedef struct {
@@ -61,11 +69,18 @@ extern char *g_devname;
 #define CSR_UCODE_DRV_GP1_SET       0x058
 #define CSR_UCODE_DRV_GP1_CLR       0x05C
 #define CSR_MBOX_SET_REG            0x088
+#define CSR_HW_RF_ID                0x09C
 #define CSR_DRAM_INT_TBL_REG        0x0A0
 #define CSR_MAC_SHADOW_REG_CTRL     0x0A8
+#define CSR_LTR_LONG_VAL_AD         0x0D4
 #define CSR_GIO_CHICKEN_BITS        0x100
+#define CSR_CTXT_INFO_ADDR          0x118       /* AX210 gen3 context info 64-bit DMA address            */
+#define CSR_IML_DATA_ADDR           0x120       /* AX210 image loader (IML) 64-bit DMA address           */
+#define CSR_IML_SIZE_ADDR           0x128       /* AX210 image loader size in bytes                      */
+#define CSR_IML_RESP_ADDR           0x12C
 #define CSR_DBG_HPET_MEM_REG        0x240
 #define CSR_DBG_LINK_PWR_MGMT_REG   0x250
+#define CSR_AUTO_FUNC_BOOT_ENA      0x00000002UL /* CSR 0x000: enable automatic function boot (AX210)    */
 
 #define CSR_HW_IF_CONFIG_REG_MSK_MAC_DASH   0x00000003UL
 #define CSR_HW_IF_CONFIG_REG_MSK_MAC_STEP   0x0000000CUL
@@ -186,6 +201,14 @@ extern char *g_devname;
 #define PRPH_APMG_CLK_EN_REG        0x3004UL           /* 7000 family only                               */
 #define PRPH_APMG_PCIDEV_STT_REG    0x3010UL
 #define PRPH_APMG_PS_CTRL_REG       0x300CUL
+#define PRPH_HPM_HIPM_GEN_CFG       0xA03458UL  /* AX201 integrated CNVi power-gating reset               */
+#define PRPH_HPM_UMAC_LTR           0xA03480UL  /* AX201 integrated CNVi boot LTR                         */
+#define PRPH_HPM_MAC_LTR_CSR        0xA0348CUL
+#define PRPH_UMAC_OFFSET_AX210      0x300000UL  /* AX210 UMAC peripheral address offset                   */
+#define UREG_DOORBELL_TO_ISR6       0xA05C04UL
+#define UREG_DOORBELL_TO_ISR6_PNVM  0x00100000UL /* bit 20: notify firmware PNVM is ready in DRAM         */
+#define RFH_GEN_STATUS_GEN3         0xA07824UL
+#define RFH_RXF_DMA_CFG_GEN3        0xA07880UL
 #define FW_MEM_EXTENDED_START       0x40000UL
 #define FW_MEM_EXTENDED_END         0x57FFFUL
 
@@ -278,6 +301,11 @@ extern USHORT g_txs;
 #define UCODE_TLV_SEC_RT_USNIFFER 34
 #define UCODE_TLV_FW_VERSION    36
 #define UCODE_TLV_CMD_VERSIONS  48
+#define UCODE_TLV_IML           52
+#define UCODE_TLV_HW_TYPE       58
+#define UCODE_TLV_PNVM_VERSION  62
+#define UCODE_TLV_PNVM_SKU      64
+#define UCODE_TLV_PNVM_DATA     74
 
 #define UCODE_REGULAR           0
 #define UCODE_INIT              1
@@ -300,6 +328,7 @@ extern USHORT g_txs;
 #define CAPA_WFA_TPC_REP_IE_SUPPORT  10
 #define CAPA_DQA_SUPPORT        12
 #define CAPA_LAR_MULTI_MCC      29
+#define CAPA_FRAGMENTED_PNVM_IMG 32
 #define CAPA_SOC_LATENCY_SUPPORT 37
 #define CAPA_BINDING_CDB_SUPPORT 39
 #define CAPA_CDB_SUPPORT        40
@@ -347,6 +376,8 @@ typedef struct {
    USHORT  max_probe_len;
    char    version[32];
    ULONG   major;
+   ULONG   iml_off, iml_len;                    /* AX210 image loader (TLV 52) offset & length in g_fwblob */
+   ULONG   pnvm_off, pnvm_len;                  /* embedded PNVM (TLV 74) offset & length in g_fwblob      */
 } fwinfo_t;
 extern fwinfo_t g_fw;
 /* Command versions announced by the firmware (TLV CMD_VERSIONS) for the commands whose layout changed between firmware 50 and 77. */
@@ -374,6 +405,8 @@ extern UCHAR g_cmdver[CV_N];
 #define SYSTEM_GROUP            0x2
 #define PHY_OPS_GROUP           0x4
 #define DATA_PATH_GROUP         0x5
+#define REGULATORY_AND_NVM_GROUP 0xC
+#define CMD_PNVM_INIT_COMPLETE  0xFE            /* REGULATORY_AND_NVM_GROUP                               */
 
 #define CMD_ALIVE               0x01
 #define CMD_REPLY_ERROR         0x02
@@ -776,6 +809,67 @@ typedef struct { ULONG mac_id, consec_missed_beacons_since_last_rx, consec_misse
 typedef struct { ULONG error_type; UCHAR cmd_id, reserved1; USHORT bad_cmd_seq_num; ULONG error_service;
                  ULONG ts_lo, ts_hi; } error_resp_t;
 
+/* ---- AX210 (Gen3) firmware ABI structures (sizes asserted in iwl_cfg.c) ------------------------------ */
+typedef struct {
+   USHORT rbid;
+   USHORT reserved[3];
+   ULONG  addr_lo, addr_hi;
+} rx_transfer_desc_t;                           /* 16 bytes (free RX ring entry on AX210)                 */
+
+typedef struct {
+   ULONG  reserved1;
+   USHORT rbid;
+   UCHAR  flags;
+   UCHAR  reserved2[25];
+} rx_completion_desc_t;                         /* 32 bytes (used RX ring entry on AX210)                 */
+
+typedef struct {
+   USHORT len;
+   USHORT flags;
+   ULONG  offload_assist;
+   ULONG  pn_low;
+   USHORT pn_high;
+   USHORT aux_info;
+   ULONG  rate_n_flags;
+   ULONG  ttl_lo, ttl_hi;
+} tx_cmd_gen3_t;                                /* 28 bytes (TX_CMD v8/v10 on AX210, followed by 802.11 hdr) */
+
+typedef struct {
+   USHORT version, size;
+   ULONG  config;
+   ULONG  prph_info_lo, prph_info_hi;
+   ULONG  cr_head_lo, cr_head_hi;
+   ULONG  tr_tail_lo, tr_tail_hi;
+   ULONG  cr_tail_lo, cr_tail_hi;
+   ULONG  tr_head_lo, tr_head_hi;
+   USHORT cr_idx_arr_size, tr_idx_arr_size;
+   ULONG  mtr_base_lo, mtr_base_hi;
+   ULONG  mcr_base_lo, mcr_base_hi;
+   USHORT mtr_size, mcr_size;
+   USHORT mtr_db_vec, mcr_db_vec;
+   USHORT mtr_msi_vec, mcr_msi_vec;
+   UCHAR  mtr_opt_hdr, mtr_opt_ftr, mcr_opt_hdr, mcr_opt_ftr;
+   USHORT msg_rings_ctrl_flags, prph_info_msi_vec;
+   ULONG  prph_scratch_lo, prph_scratch_hi;
+   ULONG  prph_scratch_size, reserved;
+} context_info_gen3_t;                          /* 104 bytes (CSR_CTXT_INFO_ADDR)                         */
+
+typedef struct {
+   USHORT mac_id, version, size, ver_rsvd;      /* +0:   version (8 B)                                    */
+   ULONG  control_flags, ctrl_rsvd;             /* +8:   control (8 B)                                    */
+   ULONG  pnvm_addr_lo, pnvm_addr_hi;           /* +16:  pnvm_cfg (16 B)                                  */
+   ULONG  pnvm_size, pnvm_rsvd;
+   ULONG  hwm_addr_lo, hwm_addr_hi;             /* +32:  hwm_cfg (16 B)                                   */
+   ULONG  hwm_size, debug_token_cfg;
+   ULONG  free_rbd_lo, free_rbd_hi, rbd_rsvd;   /* +48:  rbd_cfg (12 B)                                   */
+   ULONG  uefi_addr_lo, uefi_addr_hi;           /* +60:  reduce_power_cfg (16 B)                          */
+   ULONG  uefi_size, uefi_rsvd;
+   ULONG  reserved[12];                         /* +76:  step_cfg(8B) + reserved[10](40B) = 48 B          */
+   ULONG  umac_img[64 * 2];                     /* +124: dram.umac_img[64] (512 B)                        */
+   ULONG  lmac_img[64 * 2];                     /* +636: dram.lmac_img[64] (512 B)                        */
+   ULONG  virtual_img[64 * 2];                  /* +1148: dram.virtual_img[64] (512 B)                    */
+} prph_scratch_t;                               /* 1660 bytes (PERIPH_SCRATCH_S)                          */
+
 #pragma pack(pop)
 
 /* Rate codes (rate_n_flags) */
@@ -804,6 +898,8 @@ ULONG  iwl_prph_rd(ULONG addr);
 void   iwl_prph_wr(ULONG addr, ULONG v);
 void   iwl_prph_set(ULONG addr, ULONG bits);
 void   iwl_prph_clr(ULONG addr, ULONG bits);
+ULONG  iwl_umac_prph_rd(ULONG addr);            /* AX210: adds PRPH_UMAC_OFFSET_AX210 (0x300000)          */
+void   iwl_umac_prph_wr(ULONG addr, ULONG v);
 int    iwl_mem_wr(ULONG addr, UCHAR FAR *src, USHORT dwords);   /* src NULL = zeroes                   */
 int    iwl_mem_wr32(ULONG addr, ULONG v);
 int    iwl_nic_lock(void);
@@ -817,7 +913,9 @@ int    iwl_post_alive(void);
 int    iwl_enable_txq(USHORT sta, USHORT qid, USHORT fifo, USHORT tid);
 void   iwl_check_rfkill(void);
 extern USHORT g_cmdq, g_alive, g_alive_ok, g_rfkill, g_fw_error, g_intmask_on;
-extern ULONG  g_sched_base, g_hw_rev, g_err_table, g_umac_err_table;
+extern ULONG  g_sched_base, g_hw_rev, g_hw_rf_id, g_err_table, g_umac_err_table;
+extern ULONG  g_sku_id[3];
+extern USHORT g_pnvm_complete;
 extern USHORT g_fw_chunk_done;
 
 /* commands (iwl_trans.c) */
@@ -922,7 +1020,7 @@ void   iwl22_post(USHORT idx, ULONG phys, USHORT len);
 extern USHORT g_q22_fail;
 int    iwl22_txq_alloc(UCHAR sta_id, UCHAR tid, USHORT size, USHORT FAR *qid);
 void   iwl22_txq_free(UCHAR sta_id, UCHAR tid);
-void   iwl22_data_tfd(USHORT agg, USHORT idx, ULONG ph, USHORT cmdlen, USHORT paylen, USHORT totlen);
+void   iwl22_data_tfd(USHORT agg, USHORT idx, USHORT wp, ULONG ph, USHORT cmdlen, USHORT paylen, USHORT totlen);
 int    iwl22_aggq_cfg(void);                      /* AX200: ask the firmware for the TID 0 aggregation queue (answer: iwl22_aggq_answer) */
 int    iwl22_aggq_answer(UCHAR FAR *p, USHORT len);
 void   txa_scd_answer(UCHAR idx, UCHAR ok, UCHAR FAR *p, USHORT len);
@@ -931,6 +1029,8 @@ int    iwl22_dataq_create(USHORT sta);
 void   iwl22_dataq_destroy(USHORT sta);
 void   iwl22_free_all(void);
 void   iwl22_free_images(void);
+int    iwl22_load_pnvm(void);
+void   iwl22_free_pnvm(void);
 void   iwl22_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), void (*nl)(void));
 void   iwl9_reset(void);
 void   iwl9_rx_init(void);
@@ -938,6 +1038,7 @@ void   iwl9_rx_service(void);
 void   iwl9_rx_stop(void);
 void   iwl9_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), void (*nl)(void));
 ULONG  iwl_rxbuf_phys(USHORT i);
+UCHAR *iwl_rxbuf_va(USHORT i);
 void   iwl_rx_buffer(USHORT i);
 void   iwl_set_mask(ULONG m);
 ULONG  iwl_rbstat_phys(void);

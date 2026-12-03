@@ -1,15 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * os2dd.h - OS/2 physical device driver definitions used by the iwlwifi OS/2 driver
- * (taken from rt_os2dd.h of the OS2World RTL88EU driver, GPL-2.0-only; additions at the end).
+ * os2dd.h - OS/2 mixed 16/32-bit physical device driver definitions (wcc386 flat model).
  *
- * Written from the IBM Physical Device Driver Reference (request packets, status word,
- * INIT/OPEN/CLOSE/generic IOCtl commands, DevHelp services). The origin of every number is
- * listed in v012/PROVENANCE.md. Compile with structure packing of 1 (wcc -zp1) and -zu
- * (SS is not DS in a driver).
+ * In 32-bit flat mode:
+ *   - FAR expands to empty (all driver/WLAN/IWL pointers are flat 0:32 pointers).
+ *   - 16:16 selector:offset pointers inside OS/2 request packets and NDIS 2.0.1 wire
+ *     structures are typed explicitly as FARPTR16 (ULONG) so the compiler prevents
+ *     accidental direct dereferencing without KernSelToFlat() or copy_from_sel16().
  */
 #ifndef RT_OS2DD_H
 #define RT_OS2DD_H
+
+#include "kee.h"
 
 typedef unsigned char   UCHAR;
 typedef unsigned short  USHORT;
@@ -18,64 +20,64 @@ typedef char            CHAR;
 typedef short           SHORT;
 typedef long            LONG;
 
-#define FAR             __far
+/* 32-bit flat model: FAR is empty for internal pointers; FARPTR16 marks 16:16 wire pointers */
+#define FAR
 #define NULL            0
 
-typedef void FAR        *PVOID;
-typedef PVOID FAR       *PPVOID;
-typedef char FAR        *PSZ;
-typedef UCHAR FAR       *PUCHAR;
-typedef USHORT FAR      *PUSHORT;
-typedef ULONG FAR       *PULONG;
+typedef ULONG           FARPTR16;
+typedef void           *PVOID;
+typedef PVOID          *PPVOID;
+typedef char           *PSZ;
+typedef UCHAR          *PUCHAR;
+typedef USHORT         *PUSHORT;
+typedef ULONG          *PULONG;
 
-/* Far pointer parts (the pointer is an lvalue). */
-#define SELECTOROF(p)   (((USHORT FAR *)&(p))[1])
-#define OFFSETOF(p)     (((USHORT FAR *)&(p))[0])
-
-/* Build a far pointer from a selector and an offset. */
-#define MAKEP(sel, off) ((PVOID)(((ULONG)(USHORT)(sel) << 16) | (USHORT)(off)))
+/* 16:16 pointer helpers (operate on FARPTR16 values, never flat pointers) */
+#define FP16_SEL(p)     ((USHORT)(((ULONG)(p)) >> 16))
+#define FP16_OFF(p)     ((USHORT)(((ULONG)(p)) & 0xFFFFUL))
+#define MAKE_FP16(s, o) ((((ULONG)(USHORT)(s)) << 16) | (USHORT)(o))
+#define FP16_VALID(p)   ((((ULONG)(p)) & 0xFFFCFFFFUL) != 0UL)
 
 #pragma pack(push, 1)
 
 /* Request packet header, 13 bytes (PDD "Request Packets"). */
 typedef struct {
-   UCHAR  Len;                  /* total length of the packet                            */
-   UCHAR  Unit;                 /* block device unit (unused for character devices)      */
-   UCHAR  Cmd;                  /* strategy command code                                  */
-   USHORT Status;               /* result, see ST_*                                       */
+   UCHAR  Len;
+   UCHAR  Unit;
+   UCHAR  Cmd;
+   USHORT Status;
    ULONG  Reserved;
-   ULONG  Link;                 /* queue linkage                                          */
+   ULONG  Link;
 } RPH;
 
-/* INIT (command 00h): PDD "INIT - 0h", request block format and remarks. */
+/* INIT (command 00h): PDD "INIT - 0h". */
 typedef struct {
-   RPH    rph;
-   UCHAR  Data1;                /* out: units (block devices); 0 for character devices   */
+   RPH      rph;
+   UCHAR    Data1;
    union {
-      ULONG DevHlp;             /* in : far pointer to the DevHlp entry point            */
+      FARPTR16 DevHlp;
       struct {
-         USHORT CodeEnd;        /* out: offset of the end of the code segment            */
-         USHORT DataEnd;        /* out: offset of the end of the data segment            */
+         USHORT CodeEnd;
+         USHORT DataEnd;
       } End;
    } p1;
-   PSZ    Args;                 /* in : far pointer to the DEVICE= arguments             */
-   UCHAR  Data2;                /* in : drive number of the first block unit             */
+   FARPTR16 Args;               /* 16:16 far pointer to DEVICE= arguments               */
+   UCHAR    Data2;
 } RP_INIT;
 
-/* Generic IOCtl (command 10h) with DosDevIOCtl2 lengths (attribute level 3). PDD "GENERIC IOCtl - 10h". */
+/* Generic IOCtl (command 10h), attribute level 3. */
 typedef struct {
-   RPH    rph;
-   UCHAR  Category;
-   UCHAR  Function;
-   PVOID  ParmPacket;
-   PVOID  DataPacket;
-   USHORT sfn;                  /* system file number                                     */
-   USHORT ParmLen;
-   USHORT DataLen;
+   RPH      rph;
+   UCHAR    Category;
+   UCHAR    Function;
+   FARPTR16 ParmPacket;         /* 16:16 Ring-3 user pointer                            */
+   FARPTR16 DataPacket;         /* 16:16 Ring-3 user pointer                            */
+   USHORT   sfn;
+   USHORT   ParmLen;
+   USHORT   DataLen;
 } RP_GENIOCTL;
 
-/* READ (04h) / WRITE (08h), character device: transfer address is a locked physical address,
- * count is in bytes (PDD "READ/WRITE/WRITE WITH VERIFY - 4h, 8h, 9h"). */
+/* READ (04h) / WRITE (08h), character device: Xfer is a locked 32-bit physical address. */
 typedef struct {
    RPH    rph;
    UCHAR  Media;
@@ -85,15 +87,30 @@ typedef struct {
    USHORT sfn;
 } RP_RW;
 
-/* OPEN (0Dh) / CLOSE (0Eh): header plus the system file number. */
+/* OPEN (0Dh) / CLOSE (0Eh). */
 typedef struct {
    RPH    rph;
    USHORT sfn;
 } RP_OPENCLOSE;
 
+/* Shared DATA16 INIT block (MUST match init16_base layout in startup16.asm byte-for-byte!) */
+#define INIT16_GDT_MAX  16
+#define INIT16_PBUF_SZ  256
+#define INIT16_MBUF_SZ  1024
+typedef struct {
+   USHORT init_rc;
+   USHORT init_stop;
+   USHORT ndis_reg_rc;
+   USHORT proto_len;
+   USHORT msg_len;
+   USHORT gdt_sels[INIT16_GDT_MAX];
+   char   proto_buf[INIT16_PBUF_SZ];
+   char   msg_buf[INIT16_MBUF_SZ];
+} INIT16_SHARED;
+
 #pragma pack(pop)
 
-/* Strategy command codes (PDD "Summary of Strategy Commands"). */
+/* Strategy command codes */
 #define CMD_INIT          0x00
 #define CMD_READ          0x04
 #define CMD_WRITE         0x08
@@ -103,80 +120,65 @@ typedef struct {
 #define CMD_SHUTDOWN      0x1C
 #define CMD_INITCOMPLETE  0x1F
 
-/* Status word (PDD "Request Packets"): bit 8 done, bit 15 error, low byte = error code. */
+/* Status word bits */
 #define STDON             0x0100
 #define STERR             0x8000
-#define ERROR_I24_BAD_COMMAND  0x0003   /* "Unknown Command" */
-#define ERROR_I24_GEN_FAILURE  0x000C   /* "General Failure" */
+#define ERROR_I24_BAD_COMMAND  0x0003
+#define ERROR_I24_GEN_FAILURE  0x000C
 
-/* ProcBlock interruptibility flag (PDD "ProcBlock": DH = 0 interruptible, 1 not). */
-#define WAIT_INTERRUPTIBLE      0
-#define WAIT_UNINTERRUPTIBLE    1
+/* ---- rt32.asm / end16.asm boundary markers for KernVMLock --------------------------- */
+extern UCHAR _OffBeginCS32[];
+extern UCHAR _OffFinalCS32[];
+extern UCHAR _OffBeginDS32[];
+extern UCHAR _OffFinalDS32[];
+#pragma aux _OffBeginCS32 "__OffBeginCS32"
+#pragma aux _OffFinalCS32 "__OffFinalCS32"
+#pragma aux _OffBeginDS32 "__OffBeginDS32"
+#pragma aux _OffFinalDS32 "__OffFinalDS32"
 
-/* VerifyAccess type (PDD "VerifyAccess": DH = 0 read, 1 read/write). */
-#define VERIFY_READONLY         0
-#define VERIFY_READWRITE        1
-
-/* GetDOSVar index of the global information segment (PDD "GetDOSVar"). */
-#define DOSVAR_SYSINFOSEG       1
-
-/* ---- rt_lib.asm: runtime and DevHelp services (all __cdecl, preserve SI DI BP DS) ------------------ */
-extern USHORT __cdecl rt_getds(void);
-extern void   __cdecl rt_setmem(PVOID p, UCHAR c, USHORT n);
-extern void   __cdecl rt_movmem(PVOID dst, PVOID src, USHORT n);
-extern UCHAR  __cdecl rt_tas(UCHAR *p);                  /* atomic exchange with 1: returns the old value */
+/* ---- rt32.asm: 32-bit runtime, SMP, port I/O, and minimal DevHlp wrappers ----------- */
+extern void   __cdecl rt_setmem(void *p, UCHAR c, USHORT n);
+extern void   __cdecl rt_movmem(void *dst, const void *src, USHORT n);
+extern void   __cdecl copy_from_sel16(void *dst, USHORT sel, USHORT off, USHORT len);
+extern void   __cdecl copy_to_sel16(USHORT sel, USHORT off, const void *src, USHORT len);
+extern UCHAR  __cdecl rt_tas(UCHAR *p);
 extern void   __cdecl rt_atomic_inc(USHORT *p);
 extern void   __cdecl rt_atomic_dec(USHORT *p);
-extern void   __cdecl tcom_always(char c);               /* raw byte to COM1 (debug channel) */
-extern long   __cdecl rt_imul16(int a, int b);            /* signed 16 x 16 -> 32 */
+extern USHORT __cdecl rt_atomic_dec_nz(USHORT *p);
+extern void   __cdecl tcom_always(char c);
 extern void   __cdecl rt_cli(void);
 extern void   __cdecl rt_sti(void);
-/* SMP helpers (486+ instructions): CPU identity, local interrupt state, owner-tagged locks, bounded spin wait */
-extern USHORT __cdecl rt_cpu_id(void);                     /* initial local APIC id of this CPU */
-extern USHORT __cdecl rt_irq_save(void);                   /* returns FLAGS, interrupts off on this CPU */
-extern void   __cdecl rt_irq_restore(USHORT flags);
-extern USHORT __cdecl rt_lock_try(USHORT *p, USHORT id);       /* 0 = taken, 1 = held */
-extern USHORT __cdecl rt_lock_acquire(USHORT *p, USHORT id);   /* spins; 0 = taken, 1 = already held by id */
-extern void   __cdecl rt_lock_release(USHORT *p);
-extern USHORT __cdecl rt_wait_zero(USHORT *p, USHORT rounds);  /* 0 = *p became 0, 1 = timeout */
-extern USHORT __cdecl rt_atomic_dec_nz(USHORT *p);              /* 1 = decremented, 0 = was already 0 */
 extern USHORT __cdecl rt_getif(void);
-extern USHORT __cdecl rt_dh_alloc_ctxhook(USHORT handler, ULONG *handle);          /* 0 = ok */
-extern USHORT __cdecl rt_dh_arm_ctxhook(ULONG data, ULONG handle);                 /* 0 = armed */
-extern USHORT __cdecl rt_hook_offset(void);                          /* 1 = interrupts enabled */
+extern USHORT __cdecl rt_cpu_id(void);
+extern USHORT __cdecl rt_irq_save(void);
+extern void   __cdecl rt_irq_restore(USHORT flags);
+extern USHORT __cdecl rt_lock_try(USHORT *p, USHORT id);
+extern USHORT __cdecl rt_lock_acquire(USHORT *p, USHORT id);
+extern void   __cdecl rt_lock_release(USHORT *p);
+extern USHORT __cdecl rt_wait_zero(USHORT *p, USHORT rounds);
 
-extern ULONG  rt_devhelp;                                 /* DevHelp entry point (far), set from INIT */
-extern USHORT __cdecl rt_dh_procblock(ULONG id, ULONG timeout, USHORT flag);   /* returns the awake code */
-extern USHORT __cdecl rt_dh_procrun(ULONG id, USHORT *awake);
-extern USHORT __cdecl rt_dh_verify(USHORT sel, USHORT len, USHORT off, UCHAR type);   /* 0 = access ok */
-extern USHORT __cdecl rt_dh_alloc_gdt(USHORT *sel, USHORT count);                    /* 0 = ok */
-extern USHORT __cdecl rt_dh_phys_to_gdt(ULONG phys, USHORT len, USHORT sel);        /* 0 = ok */
-extern USHORT __cdecl rt_dh_virt_to_phys(PVOID p, ULONG *phys);                      /* 0 = ok */
-extern USHORT __cdecl rt_dh_getdosvar(USHORT index, USHORT member, PPVOID out);      /* 0 = ok */
-extern USHORT __cdecl rt_dh_attach_dd(char *name, USHORT *table);                      /* 0 = ok; table = 6 words */
-extern USHORT __cdecl rt_dh_alloc_phys(ULONG size, USHORT memtype, ULONG *phys);   /* 0 = ok; memtype 0 = above 1 MB */
-extern void   __cdecl rt_save_message(void *table);                                  /* Save_Message */
-
-/* IDC: call another driver's IDC entry: far entry point, the target's DS, far request packet. */
-extern void   __cdecl rt_idc_call(ULONG entry, USHORT ds, PVOID rp);
-
-/* resident-end markers (rt_end.asm, linked last) */
-extern USHORT __cdecl rt_code_end(void);
-extern USHORT __cdecl rt_data_end(void);
-
-
-/* ---- lib.asm: chip-driver additions ----------------------------------------------------------------- */
-extern ULONG  __cdecl dd_rd32(USHORT sel, USHORT off);                 /* one 32-bit read                   */
-extern void   __cdecl dd_wr32(USHORT sel, USHORT off, ULONG v);        /* one 32-bit write                  */
-extern void   __cdecl dd_wr8(USHORT sel, USHORT off, UCHAR v);          /* one 8-bit write                   */
 extern ULONG  __cdecl dd_inpd(USHORT port);
 extern void   __cdecl dd_outpd(USHORT port, ULONG v);
-extern void   __cdecl dd_iodelay(USHORT us);                           /* ~us microseconds (port 80h writes) */
-extern USHORT __cdecl dd_dh_setirq(USHORT handler, USHORT irq, USHORT shared);   /* 0 = ok              */
+extern void   __cdecl dd_iodelay(USHORT us);
+extern void   __cdecl dd_speaker(USHORT on);
+
+extern USHORT __cdecl dd_irq_offset(void);
+extern USHORT __cdecl dd_ctxhook_offset(void);
+extern USHORT __cdecl dd_dh_alloc_ctxhook(USHORT handler, ULONG *handle);
+extern USHORT __cdecl dd_dh_arm_ctxhook(ULONG data, ULONG handle);
+extern USHORT __cdecl dd_dh_setirq(USHORT handler, USHORT irq, USHORT shared);
 extern void   __cdecl dd_dh_unsetirq(USHORT irq);
 extern void   __cdecl dd_dh_eoi(USHORT irq);
-extern USHORT __cdecl dd_irq_offset(void);
-extern USHORT __cdecl dd_dh_free_phys(ULONG phys);                      /* 0 = ok                           */
-extern void   __cdecl dd_speaker(USHORT on);                            /* boot diagnostics                 */
+extern void  *__cdecl rt_virt16_to_lin(FARPTR16 fp16);
+extern USHORT __cdecl rt_dh_alloc_gdt16(USHORT count);
+extern USHORT __cdecl rt_dh_phys_to_gdt(ULONG phys, USHORT len, USHORT sel);
+extern USHORT __cdecl rt_dh_lin_to_gdt(USHORT sel, ULONG lin, ULONG size);
+
+/* Native 32-bit arithmetic compatibility helper (was 16-bit asm) */
+#define rt_imul16(a, b) ((long)((short)(a)) * (long)((short)(b)))
+
+/* Shared DATA16 INIT block pointer (flat, initialized in rt_init32) */
+extern INIT16_SHARED *g_init16;
+extern USHORT         g_data16_sel;
 
 #endif

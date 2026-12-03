@@ -139,7 +139,7 @@ int txa_pick(USHORT *qi)                                /* data-queue lock held 
          g_txa_drain++;
          return -2;
       }
-      if (g_cfg->family == IWL_FAM_22000) {             /* the firmware runs the session: it only needs a queue for TID 0 */
+      if (IWL_IS_GEN2(g_cfg->family)) {                 /* the firmware runs the session: it only needs a queue for TID 0 */
          if (iwl_txq_qid(QI_AGG) != 0xFFFF) {           /* still there from an earlier session                  */
             g_txa_state = TXA_ACTIVE;
             *qi = QI_AGG;
@@ -166,7 +166,7 @@ int txa_pick(USHORT *qi)                                /* data-queue lock held 
       *qi = QI_AGG;
       return 0;
    case TXA_CFG:
-      *qi = (USHORT)(g_cfg->family == IWL_FAM_22000 ? QI_BE : QI_AGG);   /* the AX200's queue is not there yet */
+      *qi = (USHORT)(IWL_IS_GEN2(g_cfg->family) ? QI_BE : QI_AGG);   /* the AX200/AX210 queue is not there yet */
       return 0;
    case TXA_ACTIVE:
       *qi = QI_AGG;
@@ -204,7 +204,7 @@ int hw_txagg_active(void)
 
 int hw_txagg_ok(void)
 {
-   return iwl_txq_present(QI_AGG) && g_hw_ready && (g_cfg->family == IWL_FAM_22000 || FW_CAPA(CAPA_DQA_SUPPORT)) && g_txa_state != TXA_FAILED;
+   return iwl_txq_present(QI_AGG) && g_hw_ready && (IWL_IS_GEN2(g_cfg->family) || FW_CAPA(CAPA_DQA_SUPPORT)) && g_txa_state != TXA_FAILED;
 }
 
 void hw_txagg_offer(UCHAR tid, USHORT win)
@@ -227,7 +227,7 @@ void hw_txagg_stop(UCHAR tid)
 
    if (tid != 0 || enter(&fl))
       return;
-   if ((g_txa_state == TXA_CFG || g_txa_state == TXA_ACTIVE) && g_cfg->family != IWL_FAM_22000)
+   if ((g_txa_state == TXA_CFG || g_txa_state == TXA_ACTIVE) && !IWL_IS_GEN2(g_cfg->family))
       cmd_sta_queues(0);                                /* aggregation not allowed for the TID any more         */
    if (g_txa_state != TXA_IDLE && g_txa_state != TXA_FAILED) {
       g_txa_state = TXA_IDLE;
@@ -245,7 +245,7 @@ void txa_reset(void)                                    /* link down: the statio
    if (g_txa_state != TXA_IDLE)
       g_txa_stopped++;
    g_txa_state = TXA_IDLE;
-   if (g_cfg->family == IWL_FAM_22000)
+   if (IWL_IS_GEN2(g_cfg->family))
       iwl22_aggq_reset();
    leave(fl);
 }

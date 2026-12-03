@@ -175,20 +175,20 @@ static int add_aux_sta(void)
                                    0x800UL, 0x1000UL, 0x2000UL, 0x4000UL, 0x8000UL };
    int rc;
 
-   if (g_cfg->family != IWL_FAM_22000 && iwl_enable_txq(AUX_STA_ID, qid, TX_FIFO_MCAST, MAX_TID_COUNT))
+   if (!IWL_IS_GEN2(g_cfg->family) && iwl_enable_txq(AUX_STA_ID, qid, TX_FIFO_MCAST, MAX_TID_COUNT))
       return -1;
    fmemset((UCHAR FAR *)&c, 0, sizeof(c));
    c.sta_id = AUX_STA_ID;
    if (FW_API(API_STA_TYPE))
       c.station_type = STA_AUX_ACTIVITY;
    c.mac_id_n_color = ID_AND_COLOR(MAC_INDEX_AUX, 0);
-   if (g_cfg->family != IWL_FAM_22000)            /* gen2: queues are created by a command, after the station exists */
+   if (!IWL_IS_GEN2(g_cfg->family))               /* gen2/gen3: queues are created by a command, after the station exists */
       c.tfd_queue_msk = qbit[qid];
    c.tid_disable_tx = 0xFFFF;
    rc = iwl_cmd_status(CMD_ADD_STA, (UCHAR FAR *)&c, (USHORT)(FW_API(API_STA_TYPE) ? sizeof(c) : ADD_STA_CMD_V7_SIZE), &st);
    if (rc == 0 && (st & 0xFF) != ADD_STA_SUCCESS)
       rc = -2;
-   if (rc == 0 && g_cfg->family == IWL_FAM_22000) {
+   if (rc == 0 && IWL_IS_GEN2(g_cfg->family)) {
       USHORT q;
 
       if (iwl22_txq_alloc(AUX_STA_ID, MAX_TID_COUNT, 16, &q))   /* the auxiliary station's queue, 16 descriptors */
@@ -202,7 +202,7 @@ static int send_bt_init(void)
    static bt_coex_cmd_t c;
 
    c.mode = BT_COEX_WIFI;
-   c.enabled_modules = (g_cfg->family == IWL_FAM_22000) ? 0UL : BT_COEX_HIGH_BAND_RET;   /* iwx enables no module on the 22000 family */
+   c.enabled_modules = IWL_IS_GEN2(g_cfg->family) ? 0UL : BT_COEX_HIGH_BAND_RET;   /* iwx enables no module on the 22000/AX210 families */
    return iwl_cmd1(CMD_BT_CONFIG, (UCHAR FAR *)&c, sizeof(c));
 }
 
@@ -223,17 +223,8 @@ static int send_mcc(void)
 }
 
 /* ---- firmware paging (the CPU2 image lives in host memory; 8000 family) ------------------------------------ */
-static ULONG  g_pg_phys[NUM_OF_FW_PAGING_BLOCKS];
+static DMA    g_pg[NUM_OF_FW_PAGING_BLOCKS];
 static USHORT g_pg_nblk, g_pg_last;
-
-static int copy_to_phys(ULONG dst, ULONG src_off, USHORT n)
-{
-   USHORT s = scr_map(SCR_D, dst, n);
-
-   if (!s)
-      return -1;
-   return blob_read(&g_fwblob, src_off, (UCHAR FAR *)MAKEP(s, 0), n);
-}
 
 static int setup_paging(void)
 {
@@ -257,16 +248,16 @@ static int setup_paging(void)
    g_pg_last = (USHORT)(pages - ((g_pg_nblk - 1) << 3));
    if (g_pg_nblk + 1 > NUM_OF_FW_PAGING_BLOCKS)
       return -2;
-   if (!g_pg_phys[0]) {                            /* first bring-up: CSS block + paging blocks              */
-      if ((g_pg_phys[0] = dma_big_al((ULONG)FW_PAGING_SIZE, 4096)) == 0UL)
+   if (!g_pg[0].phys) {                            /* first bring-up: CSS block + paging blocks              */
+      if (dma_big_alloc((ULONG)FW_PAGING_SIZE, 4096, &g_pg[0]) != 0)
          return -3;
       for (i = 1; i <= g_pg_nblk; i++)
-         if ((g_pg_phys[i] = dma_big_al(PAGING_BLOCK_SIZE, 4096)) == 0UL)
+         if (dma_big_alloc(PAGING_BLOCK_SIZE, 4096, &g_pg[i]) != 0)
             return -3;
    }
    /* CSS: the section right after the separator */
-   if (copy_to_phys(g_pg_phys[0], im->sec[sec].off,
-                    (USHORT)(im->sec[sec].len < FW_PAGING_SIZE ? im->sec[sec].len : FW_PAGING_SIZE)))
+   if (blob_read(&g_fwblob, im->sec[sec].off, g_pg[0].va,
+                 (USHORT)(im->sec[sec].len < FW_PAGING_SIZE ? im->sec[sec].len : FW_PAGING_SIZE)))
       return -4;
    sec++;
    for (i = 1; i <= g_pg_nblk; i++) {
@@ -274,7 +265,7 @@ static int setup_paging(void)
 
       if (off + n > im->sec[sec].len)
          n = (USHORT)(im->sec[sec].len - off);
-      if (copy_to_phys(g_pg_phys[i], im->sec[sec].off + off, n))
+      if (blob_read(&g_fwblob, im->sec[sec].off + off, g_pg[i].va, n))
          return -4;
       off += n;
    }
@@ -283,7 +274,7 @@ static int setup_paging(void)
    put32((UCHAR FAR *)cmd + 4, (ULONG)BLOCK_2_EXP_SIZE);
    put32((UCHAR FAR *)cmd + 8, (ULONG)g_pg_nblk);
    for (i = 0; i <= g_pg_nblk; i++)
-      put32((UCHAR FAR *)cmd + 12 + i * 4, g_pg_phys[i] >> PAGE_2_EXP_SIZE);
+      put32((UCHAR FAR *)cmd + 12 + i * 4, g_pg[i].phys >> PAGE_2_EXP_SIZE);
    return iwl_cmd1(WIDE_ID(LONG_GROUP, CMD_FW_PAGING_BLOCK), (UCHAR FAR *)cmd, sizeof(cmd));
 }
 
@@ -293,11 +284,18 @@ void iwl_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
    (void)idx;
    switch (code) {
    case CMD_ALIVE:
-      if (g_cfg->family == IWL_FAM_22000 && len >= 68) {   /* mvm_alive_resp v3 and later: status, flags, lmac (48 bytes, twice with two), umac, ... */
+      if (IWL_IS_GEN2(g_cfg->family) && len >= 68) {   /* mvm_alive_resp v3..v6: status, flags, lmac (48B x 2), umac (16B), sku_id (12B @116), imr (16B @128) */
          g_alive_len = len;
          g_err_table = get32(p + 20);
          g_sched_base = get32(p + 40);
          g_umac_err_table = get32(p + (len == 68 ? 60 : 108));
+         if (len >= 128) {
+            g_sku_id[0] = get32(p + 116);
+            g_sku_id[1] = get32(p + 120);
+            g_sku_id[2] = get32(p + 124);
+         } else {
+            g_sku_id[0] = g_sku_id[1] = g_sku_id[2] = 0UL;
+         }
          g_alive_ok = (USHORT)(get16(p) == 0xCAFE);
          fmemcpy((UCHAR FAR *)g_alive_hdr, p, 16);
       } else if (len == sizeof(alive_v3_t)) {
@@ -345,7 +343,7 @@ void iwl_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
          iwl_rx_mpdu(p, len);
       break;
    case CMD_BA_NOTIF:
-      if (g_cfg->family == IWL_FAM_22000)
+      if (IWL_IS_GEN2(g_cfg->family))
          iwl22_ba_notif(p, len);
       else
          txa_ba_notif(p, len);
@@ -378,6 +376,11 @@ void iwl_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
          g_last_fw_err_cmd = ((error_resp_t FAR *)p)->cmd_id;
          dd_err("firmware reports an error for command", g_last_fw_err_cmd);
       }
+      break;
+   case WIDE_ID(REGULATORY_AND_NVM_GROUP, CMD_PNVM_INIT_COMPLETE):
+      g_pnvm_complete = 1;
+      break;
+   case WIDE_ID(DATA_PATH_GROUP, 0xF8):           /* undocumented AX210 fw 77 notification                  */
       break;
    case WIDE_ID(PHY_OPS_GROUP, CMD_CT_KILL_NOTIF):
       dd_err("the adapter is at its critical temperature", (ULONG)get16(p));
@@ -418,9 +421,12 @@ static int fail(const char *what, ULONG v)
 static void read_hw_rev(void)
 {
    g_hw_rev = iwl_rd(CSR_HW_REV);
+   g_hw_rf_id = (g_cfg->family >= IWL_FAM_9000) ? iwl_rd(CSR_HW_RF_ID) : 0UL;
    if (g_cfg->family < IWL_FAM_8000)
       return;
    g_hw_rev = (g_hw_rev & 0xFFF0UL) | ((((g_hw_rev << 2) >> 2) & 3UL) << 2);
+   if (IWL_IS_GEN2(g_cfg->family))                /* 22000 / AX210 do not use the 8000-family AUX C-step probe */
+      return;
    if (iwl_prepare_card_hw())
       return;
    iwl_set(CSR_GP_CNTRL, CSR_GP_CNTRL_REG_FLAG_INIT_DONE);
@@ -481,7 +487,14 @@ static int ax200_unified(USHORT read_nvm)
    int   rc;
 
    if ((rc = iwl_load_ucode(UCODE_REGULAR)) != 0)
-      return fail("the AX200 firmware did not start (code: 3 load, 4 no ALIVE, 5 context information)", (ULONG)(USHORT)(-rc));
+      return fail("the AX200/AX210 firmware did not start (code: 3 load, 4 no ALIVE, 5 context information)", (ULONG)(USHORT)(-rc));
+   if (IWL_IS_AX210(g_cfg->family)) {
+      extern USHORT g_pnvm_fail;
+
+      step(0x2F);
+      if (iwl22_load_pnvm())
+         return fail("AX210: PNVM load failed", (ULONG)g_pnvm_fail);
+   }
    step(0x30);
    put32((UCHAR FAR *)ic, 2UL);                    /* init_flags = BIT(IWL_INIT_NVM)                            */
    if (iwl_cmd1(WIDE_ID(SYSTEM_GROUP, 3), (UCHAR FAR *)ic, 4))
@@ -516,10 +529,20 @@ static int ax200_runtime(void)
    if (send_bt_init())
       tstr("[iwl: BT coexistence command refused]");
    {
-      static UCHAR soc[8];                         /* SOC_CONFIGURATION_CMD (SYSTEM_GROUP 1): flags DISCRETE, latency 0 (iwx, AX200) */
+      static UCHAR soc[8];                         /* SOC_CONFIGURATION_CMD (SYSTEM_GROUP 1): discrete vs integrated CNVi */
+      ULONG soc_fl = 0UL;
 
       fmemset((UCHAR FAR *)soc, 0, sizeof(soc));
-      soc[0] = 1;
+      if (!g_cfg->integrated) {
+         soc_fl = 1UL;                             /* SOC_CONFIG_CMD_FLAGS_DISCRETE                          */
+      } else {
+         if (g_cfg->ltr_delay)
+            soc_fl |= ((ULONG)g_cfg->ltr_delay << 2) & 0x0CUL;
+         if (g_cfg->low_latency)
+            soc_fl |= 2UL;                         /* SOC_CONFIG_CMD_FLAGS_LOW_LATENCY                       */
+      }
+      put32((UCHAR FAR *)soc + 0, soc_fl);
+      put32((UCHAR FAR *)soc + 4, (ULONG)g_cfg->xtal_latency);
       if (iwl_cmd1(WIDE_ID(SYSTEM_GROUP, 1), (UCHAR FAR *)soc, 8))
          tstr("[iwl: SOC configuration command refused]");
    }
@@ -584,7 +607,7 @@ int hw_ax200_reset(void)
 /* The firmware crashed (SW_ERR) and nobody noticed yet: the station layer asks, and restarts the firmware (link up or not). */
 int hw_fw_dead(void)
 {
-   return g_cfg && g_cfg->family == IWL_FAM_22000 && g_hw_ready && g_fw_error;
+   return g_cfg && IWL_IS_GEN2(g_cfg->family) && g_hw_ready && g_fw_error;
 }
 
 void hw_recover(void)
@@ -630,7 +653,7 @@ int hw_up(void)
    if (g_rfkill)
       return fail("the radio is switched off (hardware RF kill)", iwl_rd(CSR_GP_CNTRL));
    step(8);
-   if (g_cfg->family == IWL_FAM_22000) {           /* AX200: the unified firmware is started twice, as Linux does (iwl_mvm_start_get_nvm, then iwl_mvm_up) */
+   if (IWL_IS_GEN2(g_cfg->family)) {              /* AX200/AX210: the unified firmware is started twice, as Linux does (iwl_mvm_start_get_nvm, then iwl_mvm_up) */
       if (ax200_unified(1))
          return -1;
       step(0x33);
@@ -730,7 +753,9 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
    ps(" PAGING="); ph(g_fw.img[UCODE_REGULAR].paging_size, 8); nl();
    ps("API="); for (i = 0; i < 8; i++) ph(g_fw.api[7 - i], 2);
    ps(" CAPA="); for (i = 0; i < 16; i++) ph(g_fw.capa[15 - i], 2); ps(" SCANCH="); ph(g_fw.n_scan_channels, 2); nl();
-   ps("HWREV="); ph(g_hw_rev, 8); ps(" GP_CNTRL="); ph(g_nbarsel ? iwl_rd(CSR_GP_CNTRL) : 0UL, 8);
+   ps("HWREV="); ph(g_hw_rev, 8);
+   if (g_hw_rf_id) { ps(" RFID="); ph(g_hw_rf_id, 8); }
+   ps(" GP_CNTRL="); ph(g_nbarsel ? iwl_rd(CSR_GP_CNTRL) : 0UL, 8);
    ps(" CSR_INT="); ph(g_nbarsel ? iwl_rd(CSR_INT) : 0UL, 8); ps(" RFKILL="); ph(g_rfkill, 1);
    ps(" ALIVE="); ph(g_alive, 1); ph(g_alive_ok, 1); ps(" ERRTBL="); ph(g_err_table, 8);
    ps(" SCHED="); ph(g_sched_base, 8); ps(" CMDQ="); ph(g_cmdq, 2); nl();
@@ -798,10 +823,11 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
       for (k = 0; k < n; k++) { USHORT i = (USHORT)((g_txlog_n > 16 ? g_txlog_n + k : k) & 15); ps(" "); ph(g_txlog[i][0], 4); ps("/"); ph(g_txlog[i][1], 4); }
       nl();
    }
-   if (g_cfg && g_cfg->family == IWL_FAM_22000) {
+   if (g_cfg && IWL_IS_GEN2(g_cfg->family)) {
       USHORT k;
-      extern UCHAR g_scan_dump[64], g_ba_dump[48], g_txr_dump[48];
-      extern USHORT g_ba22_n;
+      extern UCHAR g_scan_dump[64], g_ba_dump[48], g_txr_dump[48], g_addba_txr[48], g_rxact[8][22];
+      extern USHORT g_ba22_n, g_addba_txr_n, g_rxact_n;
+      extern ULONG g_addba_tx_fl, g_addba_tx_rate;
       extern UCHAR g_ax_tlc;
       extern USHORT g_ax_restarts;
       extern ULONG g_crash_after;
@@ -810,6 +836,23 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
       ps("CMDVER phy,scancfg,scan,tx,scd,tlc,rlc,sec,prot,baid,txnotif="); for (k = 0; k < CV_N; k++) ph(g_cmdver[k], 2); nl();
       ps("LASTBA "); for (k = 0; k < 48; k++) ph(g_ba_dump[k], 2); nl();
       ps("LASTTXR "); for (k = 0; k < 48; k++) ph(g_txr_dump[k], 2); nl();
+      ps("ADDBATXR n="); ph(g_addba_txr_n, 4); ps(" fl="); ph(g_addba_tx_fl, 2); ps(" rate="); ph(g_addba_tx_rate, 8); ps(" rsp=");
+      for (k = 0; k < 48; k++) ph(g_addba_txr[k], 2);
+      nl();
+      {
+         USHORT n = g_rxact_n > 8 ? 8 : g_rxact_n;
+
+         ps("RXACT n="); ph(g_rxact_n, 4);
+         for (k = 0; k < n; k++) {
+            USHORT idx = (USHORT)((g_rxact_n > 8 ? g_rxact_n + k : k) & 7);
+            USHORT j;
+
+            ps(" ");
+            for (j = 0; j < 22; j++)
+               ph(g_rxact[idx][j], 2);
+         }
+         nl();
+      }
 
       ps("SCANCMD ");
       for (k = 0; k < 64; k++) ph(g_scan_dump[k], 2);
@@ -830,7 +873,7 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
    ps(" CRC="); ph(g_rx_crc, 4); ps(" DECFAIL="); ph(g_rx_decfail, 4); ps(" TXOK="); ph(g_tx_ok, 4);
    ps(" TXFAIL="); ph(g_tx_fail, 4); ps(" TXQ="); ph(iwl_txq_queued(QI_BE), 2); nl();
    ps("POWER save="); ph(g_powersave, 1); nl();
-   if (g_cfg && g_cfg->family == IWL_FAM_22000) {
+   if (g_cfg && IWL_IS_GEN2(g_cfg->family)) {
       USHORT k;
 
       iwl22_status(ps, ph, nl);
@@ -839,7 +882,7 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
          ph(g_alive_hdr[k], 2);
       nl();
    }
-   if (g_cfg && (g_cfg->family == IWL_FAM_9000 || g_cfg->family == IWL_FAM_22000))
+   if (g_cfg && g_cfg->family >= IWL_FAM_9000)
       iwl9_status(ps, ph, nl);
    rs_status(ps, ph, nl);
    txa_status(ps, ph, nl);

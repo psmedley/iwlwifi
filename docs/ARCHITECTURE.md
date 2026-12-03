@@ -23,8 +23,7 @@
                      Intel Wireless-AC 8260 (PCIe)
 ```
 
-One 16-bit PDD, character device `WRND32$`, the container and segment layout of the RTL88EU / QCA6174 drivers
-(NE "dll", IOPL code segment, header first, resident-end markers last).
+One mixed 16/32-bit LX Physical Device Driver (`system os2v2 physdevice`), character device `WRND32$` (preceded by an internal `IWLHLP$` helper header used only during `CONFIG.SYS` `CMD_INIT` to bounce from Ring 3 to Ring 0, following `uniaud32` and the OS/2 MultiMac drivers). All 16-bit OS/2 and NDIS 2.0.1 entry points live in a ~4 KB `DATA16`/`CODE16` shim; all OS/2 plumbing, `wlan/sta.c`, and `iwl/*.c` run as flat 32-bit Ring-0 code (`CODE32`/`DGROUP`, permanently locked with `KernVMLock`) with no 64 KB segment limit.
 
 The split is the one Linux has: `os2/` + `wlan/` play the parts of the OS and of mac80211, `iwl/iwl_trans.c` is
 iwlwifi's `pcie/` transport, the other `iwl/` files are the `mvm` operation mode. A different chip family would be a
@@ -35,11 +34,12 @@ family needs (docs/ADDING-A-DEVICE.md).
 
 | File | Role | Origin |
 |---|---|---|
-| `os2/hdr.asm`, `os2/end.asm`, `os2/ndisx.asm`, `os2/lib.asm` | device header, segment order, strategy entry; NDIS stubs; DevHelp wrappers, SMP locks, 32-bit MMIO/port access, SetIRQ/EOI, interrupt entry; **new:** 8-bit MMIO write | QCA6174 driver (from RTL88EU) |
-| `os2/strat.c`, `os2/ndis.c/.h`, `os2/genmac.c` | strategy routine, INIT; NDIS 2.0.1 MAC; GenMAC OIDs | QCA6174 driver, names made generic |
-| `os2/pci.c` | PCI configuration, BAR0 windows, interrupt entry and context hook, all chip work delegated to `hw_*` | QCA6174 `qc_pci.c`, generalised |
-| `os2/mem.c` | GDT selectors, DMA chunks (**new:** physically aligned allocations), scratch mappings, firmware blob (4 MB) | QCA6174 `qc_mem.c` |
-| `os2/dbg.c` | COM1 trace, helpers (`u32_div`, `get32`...), firmware upload (the back end recognises its file), status text, debug commands | QCA6174 `qc_dbg.c` |
+| `os2/segments.inc`, `os2/kee.h` | 4-object LX `PHYSDEVICE` segment layout; self-contained KEE32 ordinal declarations (no IBM DDK) | modeled on `uniaud32` / MultiMac |
+| `os2/startup16.asm`, `os2/ndis16.asm`, `os2/rt32.asm`, `os2/end16.asm` | 16-bit device headers (`IWLHLP$` -> `WRND32$`), Ring-3 INIT helper, 16-bit NDIS 2.0.1 tables & FAR PASCAL stubs/trampolines, SMP-safe stack-local 16<->32 thunks, `DevHlp` trampoline, 32-bit SMP/port/copy helpers, resident/lock end markers | mixed 16/32 port (WASM) |
+| `os2/strat.c`, `os2/ndis.c/.h`, `os2/genmac.c` | 32-bit strategy routine, Ring-0 INIT + `KernVMLock`, `_KernSISData` clock; 32-bit NDIS 2.0.1 MAC + `PROTOCOL.INI` parser; GenMAC OIDs (`KernCopyIn`/`KernCopyOut`) | ported to flat 32-bit |
+| `os2/pci.c` | PCI configuration, single flat BAR0 `KernVMAlloc(KEE_VMA_PHYS)` mapping, IRQ entry, native 32-bit `KernAllocateContextHook` / `KernArmHook` | ported to flat 32-bit |
+| `os2/mem.c` | flat 32-bit DMA chunks (`KernVMAlloc` + `KernLinToPageList`), `dma_big_alloc`/`free`, `phys_ioremap`/`iounmap`, flat 4 MB firmware blob, 5 GDT selectors for NDIS 16-bit interop | ported to flat 32-bit |
+| `os2/dbg.c` | COM1 trace, native 32-bit helpers, firmware upload, 16 KB status text, debug commands | ported to flat 32-bit |
 | `wlan/sta.c` | the station: scan table, authentication/association frames, ADDBA refusal, keys, EAPOL queue, Ethernet <-> 802.11 | QCA6174 `ath_sta.c`, made chip-independent |
 | `iwl/iwl_cfg.c` | device table, family configurations, identity, structure-size checks | Linux `pcie/drv.c`, `cfg/*.c`; iwm_attach |
 | `iwl/iwl_fw.c` | the `.ucode` TLV file | iwm_read_firmware, Linux `iwl-drv.c` |

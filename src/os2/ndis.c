@@ -1,191 +1,134 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * ndis.c - NDIS 2.0.1 MAC front-end of the iwlwifi OS/2 driver (from qc_ndis.c of the QCA6174 driver).
+ * ndis.c - 32-bit NDIS 2.0.1 MAC front-end interfacing with 16-bit ndis16.asm.
  *
- * Adapted from rt_ndis.c of the OS2World RTL88EU driver (GPL-2.0-only), written from the NDIS 2.0.1
- * specification: at INIT the driver registers its common characteristics table with the Protocol Manager
- * (PROTMAN$); the TCP/IP stack then binds (SystemRequest) and uses the upper dispatch table. The SMP-safe
- * indication exclusion (IndicationOff/On against a running ReceiveChain on another CPU) is kept as it was.
- *
- * TransmitChain hands the gathered Ethernet frame to the station (sta_tx); while there is no link the frame is
- * dropped and counted, as the RTL driver does. Received frames come from the station through
- * ndis_rx_get()/ndis_rx_put() and are indicated from the context hook.
+ * The NDIS 2.0.1 tables (gCCT, gSCT, gSST, gUDT, gMCAL, g_rcb[], g_indicate) live in
+ * DATA16 (ndis16.asm) so 16-bit PROTMAN$ and TCPIP can read/write them via 16:16 pointers.
+ * 32-bit code accesses the exact same memory via g_ndis16 = KernSelToFlat(ndis16_base).
  */
 #include "ndis.h"
 
-extern USHORT __far __pascal DosOpen(PSZ name, PUSHORT phf, PUSHORT pAction, ULONG size, USHORT attr,
-                                     USHORT openFlag, USHORT openMode, ULONG reserved);
-extern USHORT __far __pascal DosClose(USHORT hf);
-extern USHORT __far __pascal DosRead(USHORT hf, PVOID buf, USHORT cb, PUSHORT pActual);
-extern USHORT __far __pascal DosDevIOCtl(PVOID data, PVOID parm, USHORT func, USHORT cat, USHORT hf);
+/* Compile-time layout assertions guaranteeing byte-for-byte agreement with ndis16.asm and OS/2 ABI */
+#define NDIS_SIZE_IS(t, n)  typedef char ndis_chk_##t[(sizeof(t) == (n)) ? 1 : -1]
+NDIS_SIZE_IS(RPH, 13);
+NDIS_SIZE_IS(RP_INIT, 23);
+NDIS_SIZE_IS(RP_GENIOCTL, 29);
+NDIS_SIZE_IS(RP_RW, 26);
+NDIS_SIZE_IS(RP_OPENCLOSE, 15);
+typedef struct CommonChars   _t_cct;
+typedef struct MACSpecChars  _t_sct;
+typedef struct MACSpecStatus _t_sst;
+typedef struct MACUpperDisp  _t_udt;
+typedef struct MCAddrList    _t_mcal;
+typedef struct ProtLowerDisp _t_ldt;
+typedef struct RCBufferD     _t_rcb;
+NDIS_SIZE_IS(_t_cct,  64);
+NDIS_SIZE_IS(_t_sct,  96);
+NDIS_SIZE_IS(_t_sst,  103);
+NDIS_SIZE_IS(_t_udt,  28);
+NDIS_SIZE_IS(_t_mcal, 260);
+NDIS_SIZE_IS(_t_ldt,  32);
+NDIS_SIZE_IS(_t_rcb,  8);
 
-#define OPEN_ACTION_FAIL_IF_NEW      0x0000
-#define OPEN_ACTION_OPEN_IF_EXISTS   0x0001
-#define FILE_EXISTED                 0x0001
-#define OPEN_ACCESS_READONLY         0x0000
-#define OPEN_SHARE_DENYREADWRITE     0x0010
-#define OPEN_SHARE_DENYNONE          0x0040
-#define OPEN_FLAGS_NOINHERIT         0x0080
+static struct ndis16_shared *g_ndis16;
+static FARPTR16              g_ndis16_fp16;
+static struct CommonChars    gProtCCT;
+static struct ProtLowerDisp  gProtLDT;
+static USHORT                g_ndis_reg;
+static USHORT                g_txsel_lock;
 
+/* NDIS RX pool: 4 x 64 KB fixed flat blocks, each mapped to a 16-bit GDT selector (32 bufs/block) */
+static UCHAR   *g_rxp_va[RXP_N];
+static FARPTR16 g_rxp_fp16[RXP_N];
+static UCHAR    g_rxp_busy[RXP_N];
+static UCHAR    g_txbuf[MAX_FRAME_SIZE + 64];
+static USHORT   g_bufs_done;
 
-/* ---- tables ---------------------------------------------------------------------------------------- */
-static char g_adapter_descr[] = "Intel Wireless (iwlwifi family) PCIe WLAN (OS/2 native)";
+void ndis_setup_16(USHORT data16_sel, USHORT off_ndis16)
+{
+   USHORT i;
 
-extern struct CommonChars   gCCT;
-extern struct MACSpecChars  gSCT;
-extern struct MACSpecStatus gSST;
-extern struct MACUpperDisp  gUDT;
-extern struct MCAddrList    gMCAL;
+   g_ndis16_fp16 = MAKE_FP16(data16_sel, off_ndis16);
+   g_ndis16      = (struct ndis16_shared *)rt_virt16_to_lin(g_ndis16_fp16);
+   if (g_ndis16)
+      g_ndis16->cct.moduleDS = data16_sel;
+   for (i = 0; i < RXP_N; i++)
+      g_rxp_busy[i] = 2;                        /* unavailable until ndis_bufs() runs at bind */
+}
 
-struct CommonChars gCCT = {
-   sizeof(struct CommonChars),
-   MAJOR_NDIS_VERSION, MINOR_NDIS_VERSION,
-   0,
-   MAJOR_DRV_VERSION, MINOR_DRV_VERSION,
-   CCTFLAG_BINDING_UPPER,
-   NDIS_MODULE_NAME,
-   UPPER_PROTOCOL_MAC, UPPER_INTERFACE_MAC,
-   LOWER_PROTOCOL_PHYS, LOWER_INTERFACE_PHYS,
-   0, 0,
-   ndis_sysreq_entry,
-   &gSCT, &gSST, &gUDT,
-   0, 0, 0
-};
+void ndis_set_irq(UCHAR irq)
+{
+   if (g_ndis16)
+      g_ndis16->sct.irq = irq;
+}
 
-struct MACSpecChars gSCT = {
-   sizeof(struct MACSpecChars),
-   MAC_TYPE_NAME,
-   STATION_ADDR_LEN,
-   { 0, 0, 0, 0, 0, 0 },
-   { 0, 0, 0, 0, 0, 0 },
-   0UL,
-   &gMCAL,
-   MAX_LINK_SPEED,
-   SCTFLAG_BROADCAST | SCTFLAG_MULTICAST | SCTFLAG_SET_STN_ADDR |
-   SCTFLAG_STAT_ALWAYS_CURR | SCTFLAG_RECEIVE_CHAIN,
-   MAX_FRAME_SIZE,
-   8UL * 1600UL, 1600,
-   8UL * 1600UL, 1600,
-   { 0xFF, 0xFF, 0xFF },
-   0,
-   g_adapter_descr,
-   0,                                      /* IRQ: filled in at INIT                                      */
-   4,
-   MAX_DATA_BLOCK_COUNT
-};
-
-struct MCAddrList gMCAL = { MAX_MC_ADDRS, 0 };
-
-struct MACSpecStatus gSST = {
-   sizeof(struct MACSpecStatus) - sizeof(WORD) - sizeof(BYTE),
-   0xFFFFFFFFUL, 0UL, 0, 0UL, 0xFFFFFFFFUL,
-   0UL, 0UL, 0xFFFFFFFFUL, 0UL, 0UL, 0UL,
-   0xFFFFFFFFUL, 0xFFFFFFFFUL, 0xFFFFFFFFUL, 0xFFFFFFFFUL, 0xFFFFFFFFUL,
-   0UL,
-   0UL, 0xFFFFFFFFUL, 0UL, 0UL,
-   0xFFFFFFFFUL, 0xFFFFFFFFUL,
-   0UL, 0UL,
-   0, 0
-};
-
-struct MACUpperDisp gUDT = {
-   &gCCT,
-   ndis_genreq_entry,
-   ndis_transmit_entry,
-   ndis_transfer_entry,
-   ndis_release_entry,
-   ndis_indon_entry,
-   ndis_indoff_entry
-};
-
-static struct CommonChars   gProtCCT;
-static struct ProtLowerDisp gProtLDT;
-static USHORT               g_ndis_reg;
-static USHORT               g_txsel_lock;
-
-/* ---- registration with the Protocol Manager (INIT time) -------------------------------------------- */
-#define RXP_N     128
-#define RXP_SIZE  1520
-static DMA    g_rxp[RXP_N];                 /* receive buffers in DMA memory (far): DGROUP stays small     */
-static UCHAR  g_rxp_busy[RXP_N];
-static struct RCBufferD g_rcb[RXP_N];
-static DMA    g_txbuf;                      /* TransmitChain gathers the frame here                         */
-
-/* The receive buffers and the transmit gather buffer live in DMA memory. They are allocated when the protocol
- * binds (task time), not at INIT: touching DMA memory through its GDT selector at INIT hung the boot. */
-static USHORT g_bufs_done;
+void ndis_set_registered(USHORT ok)
+{
+   g_ndis_reg = ok ? 1 : 0;
+}
 
 static void ndis_bufs(void)
 {
-   USHORT i;
+   USHORT b, j, idx;
 
    if (g_bufs_done)
       return;
    g_bufs_done = 1;
-   for (i = 0; i < RXP_N; i++)
-      if (dma_get(RXP_SIZE, &g_rxp[i]) == 0)
-         g_rxp_busy[i] = 0;
-   dma_get(MAX_FRAME_SIZE + 64, &g_txbuf);
-}
 
-USHORT ndis_init(void)
-{
-   static char     pmname[] = "\\DEV\\PROTMAN$";
-   static struct PMReqBlock rb;
-   static USHORT   hPM, action;
-   USHORT          rc, i;
+   for (b = 0; b < 4; b++) {
+      void *va = NULL;
+      short sel = 0;
+      ULONG sz = (ULONG)32 * RXP_SIZE;          /* 48640 = 0xBE00 bytes (< 64 KB) */
+      ULONG alloc_sz = (sz + 4095UL) & ~4095UL;
+      APIRET rc;
 
-   gCCT.moduleDS = rt_getds();
-   gSCT.irq = g_pci_irq;
-   for (i = 0; i < RXP_N; i++)
-      g_rxp_busy[i] = 2;                    /* not available until the buffers exist (ndis_bufs, at bind)   */
-   dd_step(11);                                /* boot diagnostics: (the buffers are no longer allocated here) */
-
-   rc = DosOpen((PSZ)pmname, &hPM, &action, 0L, 0,
-                OPEN_ACTION_OPEN_IF_EXISTS,
-                OPEN_FLAGS_NOINHERIT | OPEN_SHARE_DENYREADWRITE | OPEN_ACCESS_READONLY, 0L);
-   dd_step(12);                                /* boot diagnostics: DosOpen of PROTMAN$ returned              */
-   if (rc != 0 || action != FILE_EXISTED)
-      return 1;
-   rb.opcode   = PM_OP_REGISTER_MODULE;
-   rb.pointer1 = (PVOID)&gCCT;
-   rb.pointer2 = 0;
-   rc = DosDevIOCtl(0, (PVOID)&rb, IOCTL_FUN_PM, IOCTL_CAT_LAN_MANAGER, hPM);
-   DosClose(hPM);
-   if (rc != 0 || rb.status != 0)
-      return 2;
-   g_ndis_reg = 1;
-   return 0;
+      if (!g_ndis_rx_sel[b])
+         continue;
+      /* Keep NDIS 16:16 RX pool in low fixed kernel memory (192 KB total) for 16-bit TCPIP/SOCKETS */
+      rc = KernVMAlloc(alloc_sz, KEE_VMA_FIXED, &va, (void **)-1, &sel);
+      if (rc != 0 || !va)
+         continue;
+      if (rt_dh_lin_to_gdt(g_ndis_rx_sel[b], (ULONG)va, sz) != 0) {
+         KernVMFree(va);
+         continue;
+      }
+      for (j = 0; j < 32; j++) {
+         idx = (USHORT)(b * 32 + j);
+         g_rxp_va[idx]   = (UCHAR *)va + (ULONG)j * RXP_SIZE;
+         g_rxp_fp16[idx] = MAKE_FP16(g_ndis_rx_sel[b], (USHORT)(j * RXP_SIZE));
+         g_rxp_busy[idx] = 0;
+      }
+   }
 }
 
 WORD ndis_is_open(void)
 {
-   return (gSST.status & SSTATUS_OPEN) ? 1 : 0;
+   return (g_ndis16 && (g_ndis16->sst.status & SSTATUS_OPEN)) ? 1 : 0;
 }
 
-/* Adopt the chip's address unless the protocol has already bound with another one. */
 int ndis_set_mac(UCHAR *m)
 {
    USHORT i;
 
-   if (gSST.status & SSTATUS_BOUND) {
+   if (!g_ndis16)
+      return -1;
+   if (g_ndis16->sst.status & SSTATUS_BOUND) {
       for (i = 0; i < 6; i++)
-         if (gSCT.currStnAddr[i] != m[i])
+         if (g_ndis16->sct.currStnAddr[i] != m[i])
             return -1;
       return 0;
    }
    for (i = 0; i < 6; i++)
-      gSCT.permStnAddr[i] = gSCT.currStnAddr[i] = m[i];
+      g_ndis16->sct.permStnAddr[i] = g_ndis16->sct.currStnAddr[i] = m[i];
    return 0;
 }
 
-/* ---- receive ---------------------------------------------------------------------------------------- */
-static BYTE   g_indicate;
+/* ---- receive ------------------------------------------------------------------------ */
 static USHORT g_ind_off, g_ind_owner;
 USHORT        g_ind_drop_busy, g_ind_drop_off, g_ind_tmo, g_ind_reent, g_q_hi, g_hook_n, g_hook_max;
 #define IND_WAIT_ROUNDS 16
 
-UCHAR FAR *ndis_rx_get(USHORT *handle)
+UCHAR *ndis_rx_get(USHORT *handle)
 {
    USHORT i;
 
@@ -193,10 +136,11 @@ UCHAR FAR *ndis_rx_get(USHORT *handle)
       if (g_rxp_busy[i] == 0) {
          g_rxp_busy[i] = 1;
          *handle = i;
-         return DPTR(g_rxp[i]);
+         return g_rxp_va[i];
       }
-   gSST.recFrNoBuff++;
-   return 0;
+   if (g_ndis16)
+      g_ndis16->sst.recFrNoBuff++;
+   return NULL;
 }
 
 void ndis_rx_free(USHORT h)
@@ -207,16 +151,15 @@ void ndis_rx_free(USHORT h)
 
 static UCHAR g_ind_pending;
 extern USHORT g_in_hook;
-static void indication_complete(void);
 
 static void deliver(USHORT h, USHORT len)
 {
    WORD   rc;
-   UCHAR FAR *d = DPTR(g_rxp[h]);
-   struct RCBufferD *rcb = &g_rcb[h];
+   UCHAR *d = g_rxp_va[h];
    USHORT cid;
+   FARPTR16 rcb16, ind16;
 
-   if (!(gSST.status & SSTATUS_BOUND) || gSST.filter == 0) {
+   if (!g_ndis16 || !(g_ndis16->sst.status & SSTATUS_BOUND) || g_ndis16->sst.filter == 0) {
       g_rxp_busy[h] = 0;
       return;
    }
@@ -232,42 +175,44 @@ static void deliver(USHORT h, USHORT len)
       g_rxp_busy[h] = 0;
       return;
    }
-   gSST.recFrames++;
-   gSST.recBytes += len;
+   g_ndis16->sst.recFrames++;
+   g_ndis16->sst.recBytes += len;
    if (d[0] & STATION_ADDR_MC) {
       if (d[0] == 0xFF && d[1] == 0xFF && d[2] == 0xFF && d[3] == 0xFF && d[4] == 0xFF && d[5] == 0xFF)
-         gSST.recBCFrames++;
+         g_ndis16->sst.recBCFrames++;
       else
-         gSST.recMCFrames++;
+         g_ndis16->sst.recMCFrames++;
    }
-   rcb->dbCount       = 1;
-   rcb->db[0].dataLen = len;
-   rcb->db[0].pData   = (PBYTE)d;
-   g_indicate = 0xFF;
+   g_ndis16->rcb[h].dbCount       = 1;
+   g_ndis16->rcb[h].db[0].dataLen = len;
+   g_ndis16->rcb[h].db[0].pData   = g_rxp_fp16[h];
+   g_ndis16->indicate             = 0xFF;
+
+   rcb16 = g_ndis16_fp16 + (ULONG)((UCHAR *)&g_ndis16->rcb[h] - (UCHAR *)g_ndis16);
+   ind16 = g_ndis16_fp16 + (ULONG)((UCHAR *)&g_ndis16->indicate - (UCHAR *)g_ndis16);
+
    rt_atomic_inc(&g_ind_off);
-   rc = (*gProtLDT.pReceiveChain)(gCCT.moduleID, len, (WORD)(h + 1), (PRCBD)rcb, (PBYTE)&g_indicate,
-                                  gProtCCT.moduleDS);
-   if (g_indicate)
+   rc = ndis16_call_rxchain(gProtLDT.pReceiveChain, g_ndis16->cct.moduleID, len,
+                            (WORD)(h + 1), rcb16, ind16, gProtCCT.moduleDS);
+   if (g_ndis16->indicate)
       rt_atomic_dec_nz(&g_ind_off);
    if (rc != NDIS_WAIT_FOR_RELEASE)
       g_rxp_busy[h] = 0;
-   g_ind_pending = 1;                              /* IndicationComplete once per batch (ndis_hook_deliver)  */
+   g_ind_pending = 1;
    rt_lock_release(&g_ind_owner);
 }
 
-/* End of a batch of indications. */
 static void indication_complete(void)
 {
-   if (!g_ind_pending)
+   if (!g_ind_pending || !g_ndis16)
       return;
    g_ind_pending = 0;
    if (rt_lock_try(&g_ind_owner, (USHORT)(rt_cpu_id() + 1)))
       return;
-   (*gProtLDT.pIndicationComplete)(gCCT.moduleID, gProtCCT.moduleDS);
+   ndis16_call_indcomplete(gProtLDT.pIndicationComplete, g_ndis16->cct.moduleID, gProtCCT.moduleDS);
    rt_lock_release(&g_ind_owner);
 }
 
-/* Frames are delivered from the context hook (task time), never from the interrupt handler. */
 static UCHAR  g_q_h[RXP_N];
 static USHORT g_q_len[RXP_N];
 static USHORT g_q_head, g_q_tail;
@@ -278,12 +223,12 @@ void ndis_hook_deliver(void)
 
    g_hook_n++;
    if (depth > g_q_hi)
-      g_q_hi = depth;                             /* deepest backlog seen when the hook ran                */
+      g_q_hi = depth;
    while (g_q_tail != g_q_head) {
       USHORT i = (USHORT)(g_q_tail % RXP_N);
 
       if (g_ind_off != 0)
-         break;                                   /* IndicationOn re-arms the hook                         */
+         break;
       g_q_tail++;
       deliver(g_q_h[i], g_q_len[i]);
    }
@@ -292,7 +237,7 @@ void ndis_hook_deliver(void)
 
 void ndis_rx_put(USHORT h, USHORT len)
 {
-   if (!(gSST.status & SSTATUS_BOUND) || gSST.filter == 0) {
+   if (!g_ndis16 || !(g_ndis16->sst.status & SSTATUS_BOUND) || g_ndis16->sst.filter == 0) {
       g_rxp_busy[h] = 0;
       return;
    }
@@ -303,22 +248,25 @@ void ndis_rx_put(USHORT h, USHORT len)
       hook_arm();
 }
 
-/* ---- NDIS entry points ------------------------------------------------------------------------------ */
+/* ---- NDIS 2.0.1 entry points (called from rt32.asm 16->32 thunks) ------------------- */
 WORD __cdecl ndis_c_sysreq(DWORD param1, DWORD param2, WORD param3, WORD opcode)
 {
-   if (!g_ndis_reg)
+   if (!g_ndis_reg || !g_ndis16)
       return NDIS_DRIVER_NOT_INIT;
    if (opcode != SYSTEM_REQUEST_BIND)
       return NDIS_INVALID_FUNCTION;
-   if (param1 == 0 || param3 != 0)
+   if (!FP16_VALID(param1) || !FP16_VALID(param2) || param3 != 0)
       return NDIS_INVALID_PARAMETER;
-   if (gSST.status & SSTATUS_BOUND)
+   if (g_ndis16->sst.status & SSTATUS_BOUND)
       return NDIS_ALREADY_STARTED;
+
    ndis_bufs();
-   gProtCCT = *(PCCT)param1;
-   gProtLDT = *gProtCCT.pLowDisp;
-   *(PCCT FAR *)param2 = &gCCT;
-   gSST.status |= SSTATUS_BOUND | SSTATUS_HW_OK | SSTATUS_OPEN;
+   copy_from_sel16(&gProtCCT, FP16_SEL(param1), FP16_OFF(param1), (USHORT)sizeof(gProtCCT));
+   if (!FP16_VALID(gProtCCT.pLowDisp))
+      return NDIS_INVALID_PARAMETER;
+   copy_from_sel16(&gProtLDT, FP16_SEL(gProtCCT.pLowDisp), FP16_OFF(gProtCCT.pLowDisp), (USHORT)sizeof(gProtLDT));
+   copy_to_sel16(FP16_SEL(param2), FP16_OFF(param2), &g_ndis16_fp16, (USHORT)sizeof(g_ndis16_fp16));
+   g_ndis16->sst.status |= SSTATUS_BOUND | SSTATUS_HW_OK | SSTATUS_OPEN;
    return NDIS_SUCCESS;
 }
 
@@ -328,26 +276,37 @@ WORD __cdecl ndis_c_genreq(WORD protID, WORD reqHandle, WORD param1, DWORD param
    USHORT i;
 
    (void)protID; (void)reqHandle;
+   if (!g_ndis16)
+      return NDIS_DRIVER_NOT_INIT;
+
    switch (opcode) {
    case OPEN_ADAPTER:
-      gSST.status |= SSTATUS_OPEN | SSTATUS_HW_OK;
+      g_ndis16->sst.status |= SSTATUS_OPEN | SSTATUS_HW_OK;
       break;
    case CLOSE_ADAPTER:
-      gSST.status &= ~SSTATUS_OPEN;
+      g_ndis16->sst.status &= ~SSTATUS_OPEN;
       break;
    case SET_PACKET_FILTER:
       if (param2 != 0 || (param1 & PACK_FILTER_RESERVED))
          rc = NDIS_INVALID_PARAMETER;
       else
-         gSST.filter = param1;
+         g_ndis16->sst.filter = param1;
       break;
-   case SET_STATION_ADDRESS:
-      if (param1 != 0 || (*(PBYTE)param2 & STATION_ADDR_MC))
+   case SET_STATION_ADDRESS: {
+      UCHAR mac[STATION_ADDR_LEN];
+
+      if (param1 != 0 || !FP16_VALID(param2)) {
+         rc = NDIS_INVALID_PARAMETER;
+         break;
+      }
+      copy_from_sel16(mac, FP16_SEL(param2), FP16_OFF(param2), STATION_ADDR_LEN);
+      if (mac[0] & STATION_ADDR_MC)
          rc = NDIS_INVALID_PARAMETER;
       else
          for (i = 0; i < STATION_ADDR_LEN; i++)
-            gSCT.currStnAddr[i] = ((PBYTE)param2)[i];
+            g_ndis16->sct.currStnAddr[i] = mac[i];
       break;
+   }
    case ADD_MULTICAST_ADDRESS:
    case DELETE_MULTICAST_ADDRESS:
    case UPDATE_STATISTICS:
@@ -355,8 +314,10 @@ WORD __cdecl ndis_c_genreq(WORD protID, WORD reqHandle, WORD param1, DWORD param
    case RESET_MAC:
       break;
    case CLEAR_STATISTICS:
-      gSST.recFrames = gSST.recBCFrames = gSST.recMCFrames = gSST.recFrCRC = gSST.recFrNoBuff = 0;
-      gSST.trFrames = gSST.trBCFrames = gSST.trMCFrames = gSST.trFrHW = 0;
+      g_ndis16->sst.recFrames = g_ndis16->sst.recBCFrames = g_ndis16->sst.recMCFrames = 0;
+      g_ndis16->sst.recFrCRC = g_ndis16->sst.recFrNoBuff = 0;
+      g_ndis16->sst.trFrames = g_ndis16->sst.trBCFrames = g_ndis16->sst.trMCFrames = 0;
+      g_ndis16->sst.trFrHW = 0;
       break;
    default:
       rc = NDIS_NOT_SUPPORTED;
@@ -364,70 +325,75 @@ WORD __cdecl ndis_c_genreq(WORD protID, WORD reqHandle, WORD param1, DWORD param
    return rc;
 }
 
-/* Gather the chain into one Ethernet frame and hand it to the station. The data is copied before the
- * call returns, so SUCCESS (no TransmitConfirm) is the right answer. */
-/* Why TransmitChain did not send (status text NDIS): 0 adapter not open, 1 not connected, 2 no transmit buffer, 3 too
- * big, 4 physical block mapping busy, 5 sta_tx refused (no link / no keys), 6 sta_tx busy, 7 queued */
 USHORT g_tx_calls, g_tx_why[8], g_tx_last_len, g_tx_last_et;
 int    g_tx_last_rc;
 
-WORD __cdecl ndis_c_transmit(WORD protID, WORD reqHandle, PTCBD pTCBufferD)
+WORD __cdecl ndis_c_transmit(WORD protID, WORD reqHandle, FARPTR16 pTCBufferD_fp16)
 {
+   struct TCBufferD tcb;
    USHORT n = 0, i, k, fl;
-   UCHAR FAR *g;
    int    r;
 
    (void)protID; (void)reqHandle;
    g_tx_calls++;
-   if (!(gSST.status & SSTATUS_OPEN)) {
+   if (!g_ndis16 || !(g_ndis16->sst.status & SSTATUS_OPEN)) {
       g_tx_why[0]++;
       return NDIS_INVALID_FUNCTION;
    }
-   if (!g_joined || !g_txbuf.phys) {
-      g_tx_why[g_joined ? 2 : 1]++;
-      gSST.trFrHW++;                             /* no connection: the frame is lost (TCP/IP retries later)  */
+   if (!g_joined) {
+      g_tx_why[1]++;
+      g_ndis16->sst.trFrHW++;
       return NDIS_SUCCESS;
    }
-   g = DPTR(g_txbuf);
-   if (pTCBufferD->immedLen) {
-      if (pTCBufferD->immedLen > MAX_FRAME_SIZE) { g_tx_why[3]++; gSST.trFrHW++; return NDIS_SUCCESS; }
-      rt_movmem((PVOID)g, (PVOID)pTCBufferD->pImmed, pTCBufferD->immedLen);
-      n = pTCBufferD->immedLen;
+   if (!FP16_VALID(pTCBufferD_fp16)) {
+      g_tx_why[3]++;
+      g_ndis16->sst.trFrHW++;
+      return NDIS_INVALID_PARAMETER;
    }
-   for (i = 0; i < pTCBufferD->dbCount && i < MAX_DATA_BLOCK_COUNT; i++) {
-      k = pTCBufferD->db[i].dataLen;
-      if ((USHORT)(n + k) > MAX_FRAME_SIZE || (USHORT)(n + k) < n) { g_tx_why[3]++; gSST.trFrHW++; return NDIS_SUCCESS; }
-      if (pTCBufferD->db[i].ptrType == 0) {      /* physical address                                        */
-         ULONG ph = *(ULONG FAR *)&pTCBufferD->db[i].pData;
-         USHORT s;
+   /* Interrupt-safe read of the 16:16 transmit chain descriptor */
+   copy_from_sel16(&tcb, FP16_SEL(pTCBufferD_fp16), FP16_OFF(pTCBufferD_fp16), (USHORT)sizeof(tcb));
+
+   if (tcb.immedLen) {
+      if (tcb.immedLen > MAX_FRAME_SIZE || !FP16_VALID(tcb.pImmed)) {
+         g_tx_why[3]++; g_ndis16->sst.trFrHW++; return NDIS_SUCCESS;
+      }
+      copy_from_sel16(g_txbuf, FP16_SEL(tcb.pImmed), FP16_OFF(tcb.pImmed), tcb.immedLen);
+      n = tcb.immedLen;
+   }
+   for (i = 0; i < tcb.dbCount && i < MAX_DATA_BLOCK_COUNT; i++) {
+      k = tcb.db[i].dataLen;
+      if ((USHORT)(n + k) > MAX_FRAME_SIZE || (USHORT)(n + k) < n) {
+         g_tx_why[3]++; g_ndis16->sst.trFrHW++; return NDIS_SUCCESS;
+      }
+      if (tcb.db[i].ptrType == 0) {             /* 32-bit physical address (interrupt-safe path) */
+         ULONG ph = tcb.db[i].pData;
 
          fl = rt_irq_save();
          if (rt_lock_acquire(&g_txsel_lock, (USHORT)(rt_cpu_id() + 1))) {
             rt_irq_restore(fl);
             g_tx_why[4]++;
-            gSST.trFrHW++;
+            g_ndis16->sst.trFrHW++;
             return NDIS_SUCCESS;
          }
-         s = scr_map(SCR_TX, ph, k);
-         if (s)
-            rt_movmem((PVOID)(g + n), MAKEP(s, 0), k);
+         if (g_scr_tx_sel && rt_dh_phys_to_gdt(ph, k ? k : 1, g_scr_tx_sel) == 0)
+            copy_from_sel16(g_txbuf + n, g_scr_tx_sel, 0, k);
          rt_lock_release(&g_txsel_lock);
          rt_irq_restore(fl);
-      } else {
-         rt_movmem((PVOID)(g + n), (PVOID)pTCBufferD->db[i].pData, k);
+      } else {                                  /* 16:16 GDT selector:offset */
+         copy_from_sel16(g_txbuf + n, FP16_SEL(tcb.db[i].pData), FP16_OFF(tcb.db[i].pData), k);
       }
       n = (USHORT)(n + k);
    }
-   r = sta_tx(g, n);
-   g_tx_last_rc = r;
+   r = sta_tx(g_txbuf, n);
+   g_tx_last_rc  = r;
    g_tx_last_len = n;
-   g_tx_last_et = (USHORT)((g[12] << 8) | g[13]);
+   g_tx_last_et  = (USHORT)((g_txbuf[12] << 8) | g_txbuf[13]);
    if (r == 0) {
       g_tx_why[7]++;
-      gSST.trFrames++;
-      gSST.trBytes += n;
-      if (g[0] & STATION_ADDR_MC)
-         gSST.trBCFrames++;
+      g_ndis16->sst.trFrames++;
+      g_ndis16->sst.trBytes += n;
+      if (g_txbuf[0] & STATION_ADDR_MC)
+         g_ndis16->sst.trBCFrames++;
       return NDIS_SUCCESS;
    }
    if (r == -2) {
@@ -435,15 +401,18 @@ WORD __cdecl ndis_c_transmit(WORD protID, WORD reqHandle, PTCBD pTCBufferD)
       return NDIS_OUT_OF_RESOURCE;
    }
    g_tx_why[5]++;
-   gSST.trFrHW++;
+   g_ndis16->sst.trFrHW++;
    return NDIS_SUCCESS;
 }
 
-WORD __cdecl ndis_c_transfer(PUSHORT pBytesCopied, WORD frameOffset, PTDBD pTDBufferD)
+WORD __cdecl ndis_c_transfer(FARPTR16 pBytesCopied, WORD frameOffset, FARPTR16 pTDBufferD)
 {
+   USHORT zero = 0;
+
    (void)frameOffset; (void)pTDBufferD;
-   *pBytesCopied = 0;
-   return NDIS_INVALID_FUNCTION;                  /* only ReceiveChain indications                           */
+   if (FP16_VALID(pBytesCopied))
+      copy_to_sel16(FP16_SEL(pBytesCopied), FP16_OFF(pBytesCopied), &zero, 2);
+   return NDIS_INVALID_FUNCTION;
 }
 
 WORD __cdecl ndis_c_release(WORD reqHandle)
@@ -455,7 +424,7 @@ WORD __cdecl ndis_c_release(WORD reqHandle)
    return NDIS_INVALID_PARAMETER;
 }
 
-/* NDIS 2.0.1: both return with interrupts disabled; the caller re-enables them. */
+/* NDIS 2.0.1: both return with interrupts disabled (also enforced in ndis16.asm before retf). */
 WORD __cdecl ndis_c_indoff(void)
 {
    USHORT own;
@@ -481,7 +450,7 @@ WORD __cdecl ndis_c_indon(void)
    return NDIS_SUCCESS;
 }
 
-/* ===== IP interface number (lanN): position of [IWLWIFI_NIF] in the Bindings of [TCPIP_NIF] ===== */
+/* ===== PROTOCOL.INI parser (fed in 256-byte chunks from startup16.asm during INIT) ===== */
 USHORT g_lannum = 1;
 
 #define PL_MAX 600
@@ -489,11 +458,10 @@ static char   g_pl[PL_MAX + 1];
 static USHORT g_pln;
 static UCHAR  g_in_tcpip, g_in_nif;
 UCHAR         g_cfgmac;
-static char   g_pbuf[256];
 
 static char lc(char c) { return (char)((c >= 'A' && c <= 'Z') ? c + 32 : c); }
 
-static int eqn(char *s, USHORT n, char *t)
+static int eqn(const char *s, USHORT n, const char *t)
 {
    USHORT i;
 
@@ -517,7 +485,7 @@ static void pi_line(char *l)
       while (*e && *e != ']') e++;
       while (e > l && (e[-1] == ' ' || e[-1] == '\t')) e--;
       g_in_tcpip = (UCHAR)eqn(l, (USHORT)(e - l), "tcpip_nif");
-      g_in_nif = (UCHAR)eqn(l, (USHORT)(e - l), DRV_NIF_LC);
+      g_in_nif   = (UCHAR)eqn(l, (USHORT)(e - l), DRV_NIF_LC);
       return;
    }
    if (!g_in_tcpip && !g_in_nif)
@@ -530,11 +498,11 @@ static void pi_line(char *l)
    e = p;
    while (e > k && (e[-1] == ' ' || e[-1] == '\t')) e--;
    if (g_in_nif) {
-      static UCHAR m[6];
+      UCHAR  m[6];
       USHORT n = 0;
       char   c;
 
-      if (eqn(k, (USHORT)(e - k), "maxwidth")) {      /* MAXWIDTH = 20 | 40 | 80: widest channel to use       */
+      if (eqn(k, (USHORT)(e - k), "maxwidth")) {
          USHORT w = 0;
 
          for (v = p + 1; *v; v++)
@@ -543,65 +511,63 @@ static void pi_line(char *l)
          g_maxw = (UCHAR)(w >= 80 ? 2 : (w >= 40 ? 1 : 0));
          return;
       }
-      if (eqn(k, (USHORT)(e - k), "ampdu")) {         /* AMPDU = 0 | 1: receive aggregation (default 1)       */
+      if (eqn(k, (USHORT)(e - k), "ampdu")) {
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
          g_ampdu = (UCHAR)(*v == '0' ? 0 : 1);
          return;
       }
-      if (eqn(k, (USHORT)(e - k), "aggtx")) {         /* AGGTX = 0 | 1: transmit aggregation (default 1)       */
+      if (eqn(k, (USHORT)(e - k), "aggtx")) {
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
          g_aggtx = (UCHAR)(*v == '0' ? 0 : 1);
          return;
       }
-      if (eqn(k, (USHORT)(e - k), "powersave")) {     /* POWERSAVE = 0 | 1: 802.11 power save (default 0)       */
+      if (eqn(k, (USHORT)(e - k), "powersave")) {
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
          g_powersave = (UCHAR)(*v == '1' ? 1 : 0);
          return;
       }
-      if (eqn(k, (USHORT)(e - k), "rateadapt")) {     /* RATEADAPT = 0 | 1: host rate adaptation (default 1)    */
+      if (eqn(k, (USHORT)(e - k), "rateadapt")) {
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
          g_rateadapt = (UCHAR)(*v == '0' ? 0 : 1);
          return;
       }
-      if (eqn(k, (USHORT)(e - k), "ax200gtk")) {      /* AX200GTK = 0 | 1: group key slot on the AX200: 2 (default), 1 (the old slot, crashes), 0 (not installed), 3 (slot 2 without the key-map bit) */
+      if (eqn(k, (USHORT)(e - k), "ax200gtk")) {
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
          g_ax_gtk = (UCHAR)(*v == '0' ? 0 : (*v == '1' ? 1 : (*v == '3' ? 3 : 2)));
          return;
       }
-      if (eqn(k, (USHORT)(e - k), "ax200ba")) {       /* AX200BA = 0 | 1: receive block-ack sessions on the AX200 (default 1) */
+      if (eqn(k, (USHORT)(e - k), "ax200ba")) {
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
-         g_ax_ba = (UCHAR)(*v == '1' ? 1 : (*v == '2' ? 2 : 0));   /* 2: ignore ADDBA requests (no action frame is sent at all) */
+         g_ax_ba = (UCHAR)(*v == '1' ? 1 : (*v == '2' ? 2 : 0));
          return;
       }
-      if (eqn(k, (USHORT)(e - k), "ax200qos")) {      /* AX200QOS = 0 | 1: send QoS data frames (1, default) or plain data frames (0) */
+      if (eqn(k, (USHORT)(e - k), "ax200qos")) {
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
          g_ax_qos = (UCHAR)(*v == '0' ? 0 : 1);
          return;
       }
-      if (eqn(k, (USHORT)(e - k), "mqbufs")) {        /* MQBUFS = 64 .. 480: receive buffers on the 9560 / AX200 (default 256) */
-         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
-         {
-            USHORT q = 0;
+      if (eqn(k, (USHORT)(e - k), "mqbufs")) {
+         USHORT q = 0;
 
-            while (*v >= '0' && *v <= '9')
-               q = (USHORT)(q * 10 + (*v++ - '0'));
-            if (q < 64) q = 64;
-            if (q > 480) q = 480;
-            g_cfg_mqbufs = (USHORT)(q & ~15);
-         }
+         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
+         while (*v >= '0' && *v <= '9')
+            q = (USHORT)(q * 10 + (*v++ - '0'));
+         if (q < 64) q = 64;
+         if (q > 480) q = 480;
+         g_cfg_mqbufs = (USHORT)(q & ~15);
          return;
       }
-      if (eqn(k, (USHORT)(e - k), "ax200tlc")) {      /* AX200TLC = 0 | 1: the firmware's rate scaling (default 1) or rates from the host in every frame */
+      if (eqn(k, (USHORT)(e - k), "ax200tlc")) {
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
          g_ax_tlc = (UCHAR)(*v == '0' ? 0 : 1);
          return;
       }
-      if (eqn(k, (USHORT)(e - k), "streams")) {       /* STREAMS = 1 | 2: spatial streams to use (default 2)  */
+      if (eqn(k, (USHORT)(e - k), "streams")) {
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
          g_maxnss = (UCHAR)(*v == '1' ? 1 : 2);
          return;
       }
-      if (eqn(k, (USHORT)(e - k), "channel")) {       /* CHANNEL = n: join only an access point on that primary channel */
+      if (eqn(k, (USHORT)(e - k), "channel")) {
          USHORT w = 0;
 
          for (v = p + 1; *v; v++)
@@ -654,36 +620,36 @@ static void pi_line(char *l)
    }
 }
 
-void ndis_find_lan(void)
+/* Called from startup16.asm -> rt32.asm:PI_FEED32_ for each 256-byte chunk of PROTOCOL.INI */
+void __cdecl ndis_pi_feed(void)
 {
-   static char path[] = "\\IBMCOM\\PROTOCOL.INI";
-   static USHORT h, action, got;
-   USHORT i;
+   USHORT i, n;
    char   c;
 
-   if (DosOpen((PSZ)path, &h, &action, 0L, 0,
-               OPEN_ACTION_OPEN_IF_EXISTS | OPEN_ACTION_FAIL_IF_NEW,
-               OPEN_FLAGS_NOINHERIT | OPEN_SHARE_DENYNONE | OPEN_ACCESS_READONLY, 0L) != 0)
+   if (!g_init16)
       return;
-   g_pln = 0;
-   g_in_tcpip = 0;
-   g_in_nif = 0;
-   while (DosRead(h, (PVOID)g_pbuf, sizeof(g_pbuf), &got) == 0 && got) {
-      for (i = 0; i < got; i++) {
-         c = g_pbuf[i];
-         if (c == '\n') {
-            g_pl[g_pln] = 0;
-            pi_line(g_pl);
-            g_pln = 0;
-         } else if (c != '\r' && c != 0x1A && g_pln < PL_MAX)
-            g_pl[g_pln++] = c;
+   n = g_init16->proto_len;
+   if (n > INIT16_PBUF_SZ)
+      n = INIT16_PBUF_SZ;
+   for (i = 0; i < n; i++) {
+      c = g_init16->proto_buf[i];
+      if (c == '\n') {
+         g_pl[g_pln] = 0;
+         pi_line(g_pl);
+         g_pln = 0;
+      } else if (c != '\r' && c != 0x1A && g_pln < PL_MAX) {
+         g_pl[g_pln++] = c;
       }
    }
+}
+
+void ndis_pi_flush(void)
+{
    if (g_pln) {
       g_pl[g_pln] = 0;
       pi_line(g_pl);
+      g_pln = 0;
    }
-   DosClose(h);
 }
 
 /* For the status text */
@@ -691,16 +657,18 @@ USHORT ndis_state(USHORT what)
 {
    USHORT i, n = 0;
 
+   if (!g_ndis16)
+      return 0;
    switch (what) {
-   case 0:  return (USHORT)gSST.status;
-   case 1:  return gSST.filter;
-   case 2:  return (USHORT)gSST.trFrames;
-   case 3:  return (USHORT)gSST.trFrHW;
-   case 4:  return (USHORT)gSST.recFrames;
-   case 5:  return (USHORT)gSST.recFrNoBuff;
+   case 0:  return (USHORT)g_ndis16->sst.status;
+   case 1:  return g_ndis16->sst.filter;
+   case 2:  return (USHORT)g_ndis16->sst.trFrames;
+   case 3:  return (USHORT)g_ndis16->sst.trFrHW;
+   case 4:  return (USHORT)g_ndis16->sst.recFrames;
+   case 5:  return (USHORT)g_ndis16->sst.recFrNoBuff;
    case 6:  for (i = 0; i < RXP_N; i++) if (g_rxp_busy[i] != 2) n++;
-            return n;                                  /* receive buffers that exist                             */
-   case 7:  return (USHORT)(g_txbuf.phys != 0UL);
+            return n;
+   case 7:  return 1;                           /* g_txbuf is always resident in DATA32 */
    case 8:  return g_ndis_reg;
    case 9:  return g_q_hi;
    case 10: return g_hook_n;
