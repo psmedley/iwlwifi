@@ -8,8 +8,8 @@ has the same shape as the [QCA6174 driver](https://github.com/psmedley/qca6174) 
 * an **NDIS 2.0.1 MAC** (`IWLWIFI_NIF`), so the OS/2 TCP/IP stack binds to it as `lanN`.
 
 The chip side is a port of OpenBSD's **iwm(4)** (ISC licence), cross-checked line by line against Linux
-**iwlwifi** (`pcie/`, `mvm/`, `fw/api/`). It is a 16-bit physical device driver built with Open Watcom 2.0 and
-NASM; no IBM DDK is needed.
+**iwlwifi** (`pcie/`, `mvm/`, `fw/api/`). It is a mixed 16/32-bit physical device driver (a small 16-bit NDIS shim, the rest flat 32-bit code) built with Open Watcom 2.0 and
+its assembler (WASM); no IBM DDK is needed.
 
 > **Status.** Tested on hardware, with WPA2-PSK, DHCP and file transfers:
 >
