@@ -577,6 +577,7 @@ static void pi_line(char *l)
       if (eqn(k, (USHORT)(e - k), "msi")) {
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
          g_nomsi = (UCHAR)(*v == '0' ? 1 : 0);
+         g_msitest = (UCHAR)(*v == '2' ? 1 : 0);          /* MSI = 2: ask the PSD for a vector and give it back, do not hook it (diagnostic) */
          return;
       }
       if (eqn(k, (USHORT)(e - k), "irq")) {

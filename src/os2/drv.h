@@ -119,7 +119,7 @@ extern USHORT g_lannum;
 extern UCHAR  g_mymac[6];
 extern UCHAR  g_cfgmac;
 extern UCHAR  g_irq_force;
-extern UCHAR  g_msi, g_msi_irq, g_nomsi, g_norm;
+extern UCHAR  g_msi, g_msi_irq, g_nomsi, g_norm, g_msitest;
 extern USHORT g_psd_attach_rc, g_msi_stage;
 extern long   g_msi_rc;
 extern ULONG  g_psd_tbl;
