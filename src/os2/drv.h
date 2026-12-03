@@ -155,3 +155,5 @@ void   __cdecl dd_hook_c(void);
 #include "wlan.h"
 
 #endif
+
+extern USHORT g_msi_sirq, g_irq_calls;

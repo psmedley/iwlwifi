@@ -16,6 +16,7 @@ USHORT g_pci_ven, g_pci_dev, g_pci_subven, g_pci_subdev;
 UCHAR  g_pci_rev, g_pci_irq, g_pci_pin, g_irq_force;
 UCHAR  g_msi, g_msi_irq, g_nomsi, g_norm, g_msitest;                      /* MSI vector obtained from ACPI.PSD; PROTOCOL.INI MSI = 0 turns it off */
 USHORT g_psd_attach_rc = 0xFFFF, g_msi_stage;
+USHORT g_msi_sirq = 0xEEEE, g_irq_calls;
 long   g_msi_rc = -99;
 ULONG  g_psd_tbl;
 ULONG  g_bar0;
@@ -528,6 +529,7 @@ int irq_hook(void)
    if (g_irq_force)                                    /* PROTOCOL.INI IRQ = n: the line the card really uses, when the PCI line register is wrong */
       g_pci_irq = g_irq_force;
 
+   g_irq_calls++;
    if (g_irq_hooked)
       return 0;
    if (g_msitest && !g_nomsi && !g_msi && msi_alloc(&mv) == 0) {
@@ -540,8 +542,10 @@ int irq_hook(void)
    }
    if (!g_nomsi && !g_irq_force && (g_msi ? (mv = g_msi_irq, 0) : msi_alloc(&mv)) == 0) {
       KernSerialize16BitDD();
+      g_msi_irq = mv;
       rc = dd_dh_setirq(dd_irq_offset(), mv, 0);
       KernUnserialize16BitDD();
+      g_msi_sirq = rc;
       if (rc == 0) {
          g_msi = 1;
          g_msi_irq = mv;
