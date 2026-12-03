@@ -36,6 +36,7 @@ int    hw_up(void);                             /* full bring-up; 0 = ready     
 void   hw_down(void);
 void   hw_service(void);                        /* process completed work: never blocks (task time or hook)  */
 int    hw_wait(USHORT *flag, USHORT ms);        /* service until *flag != 0; 0 = set, -1 = timeout           */
+ULONG  hw_work(void);                           /* changes whenever a service pass had work (polling fall-back) */
 USHORT hw_irq(void);                            /* INTERRUPT TIME: 1 = ours (device interrupt masked)        */
 void   hw_hook(void);                           /* context hook: service, then unmask the device interrupt   */
 void   hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), void (*nl)(void));

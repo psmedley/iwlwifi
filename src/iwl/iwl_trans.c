@@ -543,6 +543,7 @@ static void rx_service(void)
 static USHORT g_svc_lock, g_svc_again;
 ULONG  g_int_seen;                              /* OR of every CSR_INT cause seen                           */
 USHORT g_int_alive, g_int_rx, g_int_fhtx, g_int_other;
+static USHORT g_svc_work;                       /* service passes that found an interrupt cause (for the polling fall-back) */
 
 static void service_once(void)
 {
@@ -553,6 +554,7 @@ static void service_once(void)
    if (r1 == 0xFFFFFFFFUL || (r1 & 0xFFFFFFF0UL) == 0xA5A5A5A0UL)
       return;                                     /* device gone, powered down or asleep (the 9000 family answers 0xA5A5A5Ax while its MAC sleeps; the interrupt stays pending) */
    if (r1 | r2) {
+      g_svc_work++;
       iwl_wr(CSR_INT, r1);
       iwl_wr(CSR_FH_INT_STATUS, r2);
       g_int_seen |= r1;
@@ -588,6 +590,12 @@ static void service_once(void)
    }
    rx_service();
    sta_rx_tick();                                 /* block-ack reorder buffers: frames that waited too long   */
+}
+
+/* A number that changes whenever a service pass had something to do (interrupt causes or received frames). */
+ULONG hw_work(void)
+{
+   return ((ULONG)g_svc_work << 16) | g_rx_pkts;
 }
 
 void hw_service(void)

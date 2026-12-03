@@ -385,6 +385,8 @@ WORD __cdecl ndis_c_transmit(WORD protID, WORD reqHandle, FARPTR16 pTCBufferD_fp
       n = (USHORT)(n + k);
    }
    r = sta_tx(g_txbuf, n);
+   if (!g_irq_count && !g_in_hook)                      /* no interrupts: reap received frames / transmit results now, not at the next timer tick */
+      hook_arm();
    g_tx_last_rc  = r;
    g_tx_last_len = n;
    g_tx_last_et  = (USHORT)((g_txbuf[12] << 8) | g_txbuf[13]);

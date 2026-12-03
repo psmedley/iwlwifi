@@ -20,7 +20,7 @@ ULONG  g_bar_len = 0x00010000UL;
 static volatile UCHAR *g_bar0_va;
 USHORT g_nbarsel;                               /* 1 when BAR0 flat mapping is active       */
 USHORT g_irq_hooked, g_irq_count, g_irq_spurious;
-USHORT g_tmr_hooked, g_tmr_ticks, g_tmr_found;   /* timer-tick polling: only while no real interrupt has ever arrived */
+USHORT g_tmr_hooked, g_tmr_ticks, g_tmr_found, g_poll_chain;   /* timer-tick polling: only while no real interrupt has ever arrived */
 
 /* ---- PCI configuration mechanism #1 ------------------------------------------------- */
 static ULONG cfg_addr(USHORT bdf, UCHAR reg)
@@ -206,7 +206,8 @@ void hook_arm(void)
 void __cdecl dd_hook_c(void)
 {
    USHORT d = (USHORT)(dd_ms() - g_irq_t);
-   ULONG  t0, t1;
+   ULONG  t0, t1, w0;
+   static USHORT g_chain;
 
    if (d < 1000) {
       if (d > g_lat_max) g_lat_max = d;
@@ -216,9 +217,19 @@ void __cdecl dd_hook_c(void)
    g_hook_runs++;
    t0 = dd_ms();
    g_in_hook = 1;
+   w0 = hw_work();
    hw_hook();
    g_in_hook = 0;
    ndis_hook_deliver();
+   if (!g_irq_count && hw_work() != w0) {              /* no interrupts on this machine: while frames keep coming, look again at once   */
+      if (g_chain < 64) {                              /* instead of waiting for the next 32 ms timer tick (bounded)                  */
+         g_chain++;
+         g_poll_chain++;
+         hook_arm();
+      } else
+         g_chain = 0;
+   } else
+      g_chain = 0;
    t1 = dd_ms();
    g_busy_tot += t1 - t0;
    g_busy_win += t1 - t0;
