@@ -203,10 +203,12 @@ void hook_arm(void)
 }
 
 /* Called from startup16.asm:ctxhook_entry_16 -> rt32.asm:CTXHOOK32_ (serialized 16-bit PDD context hook). */
+extern USHORT g_rx_data, g_tx_data;
+
 void __cdecl dd_hook_c(void)
 {
    USHORT d = (USHORT)(dd_ms() - g_irq_t);
-   ULONG  t0, t1, w0;
+   ULONG  t0, t1;
 
    if (d < 1000) {
       if (d > g_lat_max) g_lat_max = d;
@@ -224,23 +226,29 @@ void __cdecl dd_hook_c(void)
       /* No interrupt on this machine (the line is shared with the root port and never reaches us). Re-arming the hook from
        * inside itself does not give a quick second run, so stay in the hook while a transfer is running: after a pass with
        * work, wait (a bounded number of device register reads, a few ms) for the next burst, and look again. */
-      USHORT passes = 0, idle = 0, i;
+      static USHORT act_prev;
+      USHORT passes = 0, idle = 0, act, busy;
+      ULONG  tw, n;
 
       for (;;) {
-         w0 = hw_work();
          hw_hook();
          g_in_hook = 0;
          ndis_hook_deliver();
          g_in_hook = 1;
-         if (hw_work() != w0)
+         act = (USHORT)(g_rx_data + g_tx_data);        /* data frames in either direction (a transfer, a ping): not just beacons         */
+         busy = (USHORT)(act != act_prev);
+         act_prev = act;
+         if (!busy) {
+            if (passes == 0 || ++idle >= 3)            /* a hook for beacons / management only, or three silent waits: done             */
+               break;
+         } else
             idle = 0;
-         else if (++idle >= 3)
-            break;                                     /* nothing for three waits in a row: back to timer ticks / transmits            */
          if (++passes >= 600 || g_irq_count)
             break;
-         for (i = 0; i < 1500; i++)                    /* about a millisecond or two of register reads                                 */
-            if (hw_pending())
-               break;
+         tw = dd_ms();                                 /* wait up to about 8 ms for the next frame (an AP answers in 2-5 ms)            */
+         n = 0;
+         while (!hw_pending() && (long)(dd_ms() - tw) < 8L && ++n < 60000UL)
+            ;
          g_poll_chain++;
       }
       g_in_hook = 0;
