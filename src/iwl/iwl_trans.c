@@ -598,6 +598,19 @@ ULONG hw_work(void)
    return ((ULONG)g_svc_work << 16) | g_rx_pkts;
 }
 
+/* Polling fall-back: is a device interrupt cause set (without touching the mask)? */
+USHORT hw_pending(void)
+{
+   ULONG r;
+
+   if (!g_trans_on)
+      return 0;
+   r = iwl_rd(CSR_INT);
+   if (r == 0xFFFFFFFFUL || (r & 0xFFFFFFF0UL) == 0xA5A5A5A0UL)
+      return 0;
+   return (USHORT)((r & g_intmask) != 0UL);
+}
+
 void hw_service(void)
 {
    USHORT id = (USHORT)(rt_cpu_id() + 1);

@@ -207,7 +207,6 @@ void __cdecl dd_hook_c(void)
 {
    USHORT d = (USHORT)(dd_ms() - g_irq_t);
    ULONG  t0, t1, w0;
-   static USHORT g_chain, g_empty;
 
    if (d < 1000) {
       if (d > g_lat_max) g_lat_max = d;
@@ -217,23 +216,34 @@ void __cdecl dd_hook_c(void)
    g_hook_runs++;
    t0 = dd_ms();
    g_in_hook = 1;
-   w0 = hw_work();
-   hw_hook();
-   g_in_hook = 0;
-   ndis_hook_deliver();
-   if (!g_irq_count) {                                 /* no interrupts on this machine: keep looking while a transfer is running        */
-      if (hw_work() != w0) {                           /* this pass had work: (re)start the chain                                       */
-         g_chain = 1;
-         g_empty = 0;
-      } else if (g_chain) {
-         g_empty++;                                    /* an empty pass: the access point's next burst is usually a few ms away         */
-         g_chain++;
-      }
-      if (g_chain && g_empty < 100 && g_chain < 3000) {
+   if (g_irq_count) {                                  /* real interrupts: one pass per hook                                             */
+      hw_hook();
+      g_in_hook = 0;
+      ndis_hook_deliver();
+   } else {
+      /* No interrupt on this machine (the line is shared with the root port and never reaches us). Re-arming the hook from
+       * inside itself does not give a quick second run, so stay in the hook while a transfer is running: after a pass with
+       * work, wait (a bounded number of device register reads, a few ms) for the next burst, and look again. */
+      USHORT passes = 0, idle = 0, i;
+
+      for (;;) {
+         w0 = hw_work();
+         hw_hook();
+         g_in_hook = 0;
+         ndis_hook_deliver();
+         g_in_hook = 1;
+         if (hw_work() != w0)
+            idle = 0;
+         else if (++idle >= 3)
+            break;                                     /* nothing for three waits in a row: back to timer ticks / transmits            */
+         if (++passes >= 600 || g_irq_count)
+            break;
+         for (i = 0; i < 1500; i++)                    /* about a millisecond or two of register reads                                 */
+            if (hw_pending())
+               break;
          g_poll_chain++;
-         hook_arm();
-      } else
-         g_chain = g_empty = 0;
+      }
+      g_in_hook = 0;
    }
    t1 = dd_ms();
    g_busy_tot += t1 - t0;
