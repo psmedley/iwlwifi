@@ -532,11 +532,8 @@ int irq_hook(void)
    g_irq_calls++;
    if (g_irq_hooked)
       return 0;
-   if (g_msitest && !g_nomsi && !g_msi && msi_alloc(&mv) == 0) {
-      USHORT a[4];
-      a[0] = 0; a[1] = (USHORT)(g_pci_bdf >> 8); a[2] = (USHORT)((g_pci_bdf >> 3) & 0x1F); a[3] = (USHORT)(g_pci_bdf & 7);
+   if (g_msitest && !g_nomsi && !g_msi && msi_alloc(&mv) == 0) {   /* MSI=2: allocate only, never release (PsdMsiRelease traps), stay on the legacy path */
       g_msi_irq = mv;
-      ((PSDFN1)(*(ULONG *)(g_psd_tbl + 0x30)))(a);   /* PsdMsiRelease */
       g_msi_stage = 6;
       g_nomsi = 1;
    }
