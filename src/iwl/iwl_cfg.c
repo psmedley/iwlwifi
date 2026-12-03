@@ -103,8 +103,8 @@ static const iwl_dev_t g_devs[] = {
    { 0x54F0, 0xFFFF, &cfg_ax210_so, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
    { 0x7A70, 0xFFFF, &cfg_ax211_imr, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
    { 0x7AF0, 0xFFFF, &cfg_ax210_so, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
-   { 0xA370, 0x4030, &cfg_9560, "Intel(R) Wireless-AC 9560 160MHz (experimental)" },
-   { 0xA370, 0xFFFF, &cfg_9560, "Intel(R) Wireless-AC 9560 CNVi (experimental)" },   /* Cannon Lake PCH CNVi */
+   { 0xA370, 0x4030, &cfg_9560, "Intel(R) Wireless-AC 9560 160MHz" },
+   { 0xA370, 0xFFFF, &cfg_9560, "Intel(R) Wireless-AC 9560 CNVi" },   /* Cannon Lake PCH CNVi */
    { 0x9DF0, 0xFFFF, &cfg_9560_x, "Intel(R) Wireless-AC 9560 CNVi (not supported yet)" },
    { 0x31DC, 0xFFFF, &cfg_9560_x, "Intel(R) Wireless-AC 9560 CNVi (not supported yet)" },
 };
