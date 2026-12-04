@@ -28,7 +28,7 @@ static ULONG  g_te_uid;
 static UCHAR  g_ptk[16];
 static ULONG  g_pn_lo;                          /* CCMP packet number (low 32 bits; the high 16 stay 0)    */
 UCHAR g_mgmt24;
-static ULONG  g_mgmt_rate;                      /* rate_n_flags of management frames (lowest basic rate)   */
+ULONG  g_mgmt_rate;                      /* rate_n_flags of management frames (lowest basic rate)   */
 static UCHAR  g_basic_cck, g_basic_ofdm;        /* basic-rate bitmaps: CCK 1,2,5.5,11; OFDM 6..54           */
 static UCHAR  g_ap_rates_cck, g_ap_rates_ofdm;  /* every rate the AP supports                               */
 static UCHAR  g_ap_ht_sgi20, g_ap_ht_sgi40;
