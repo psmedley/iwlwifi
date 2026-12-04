@@ -33,7 +33,7 @@ USHORT g_link_lost, g_ap_dropped;               /* g_ap_dropped: the AP sent a d
 net_t *g_jnet;
 USHORT g_rx_mgmt[16];
 UCHAR  g_jcap[8][20];                                   /* frames seen while a join is in progress: fc0 fc1 chan rssi len(2) a1(6) a2(6) (not beacons / probe responses) */
-USHORT g_jcap_n, g_jcap_bcn, g_jcap_all;
+USHORT g_jcap_n, g_jcap_bcn, g_jcap_all, g_jcap_ctl, g_jcap_tous;
 USHORT g_rx_8023, g_tx_8023;
 USHORT g_rx_eapol, g_rx_ndis, g_rx_nobuf, g_rx_data, g_rx_drop[8], g_tx_data, g_tx_busy;
 
@@ -901,9 +901,12 @@ void sta_rx_frame(UCHAR FAR *f, USHORT len, UCHAR chan, short rssi, USHORT rxfla
 
    if (g_prepared && !g_joined) {                       /* diagnostics: what arrives while we wait for the auth / assoc reply */
       g_jcap_all++;
+      if (len >= 10 && (f[0] & 0x0C) == 0x04 && mac_eq(f + 4, (UCHAR FAR *)g_mymac))
+         g_jcap_ctl++;                                  /* a control frame (an ACK) addressed to us        */
       if (len >= 16 && (f[0] == 0x80 || f[0] == 0x50))
          g_jcap_bcn++;
-      else if (len >= 16 && (mac_eq(f + 4, (UCHAR FAR *)g_mymac) || mac_eq(f + 10, (UCHAR FAR *)g_target) || !(f[4] & 1))) {   /* frames to us or from the AP (not group data) */
+      else if (len >= 16 && mac_eq(f + 4, (UCHAR FAR *)g_mymac)) {   /* frames addressed to us */
+         g_jcap_tous++;
          UCHAR FAR *c = (UCHAR FAR *)g_jcap[g_jcap_n & 7];
 
          c[0] = f[0]; c[1] = f[1]; c[2] = chan; c[3] = (UCHAR)rssi;
