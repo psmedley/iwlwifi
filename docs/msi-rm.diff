@@ -1,0 +1,676 @@
+diff --git a/src/os2/dbg.c b/src/os2/dbg.c
+index 463531a..201a6c7 100644
+--- a/src/os2/dbg.c
++++ b/src/os2/dbg.c
+@@ -270,7 +270,7 @@ static void build_status(void)
+    for (i = 0; i < 6; i++) { ph(g_hw_mac[i], 2); if (i < 5) ps(":"); }
+    nl();
+    ps("NETS="); ph(g_nnet, 4); ps(" IRQS="); ph(g_irq_count, 4); ps(" SPUR="); ph(g_irq_spurious, 4);
+-   ps(" HOOK="); ph(g_hook_runs, 4); ps(" IRQHOOKED="); ph(g_irq_hooked, 1); ps(" TIMERPOLL="); ph(g_tmr_hooked, 1); ps("/"); ph(g_tmr_ticks, 4); ps("/"); ph(g_tmr_found, 4); ps("/"); ph(g_poll_chain, 4); ps(" armfail="); ph(g_hook_armfail, 4); ps(" BARWIN="); ph(g_nbarsel, 2); nl();
++   ps(" HOOK="); ph(g_hook_runs, 4); ps(" IRQHOOKED="); ph(g_irq_hooked, 1); ps(" TIMERPOLL="); ph(g_tmr_hooked, 1); ps("/"); ph(g_tmr_ticks, 4); ps("/"); ph(g_tmr_found, 4); ps("/"); ph(g_poll_chain, 4); ps(" armfail="); ph(g_hook_armfail, 4); ps(" MSI="); ph(g_msi, 1); ps("/"); ph(g_msi_irq, 2); ps("/stage"); ph(g_msi_stage, 1); ps("/att"); ph(g_psd_attach_rc, 4); ps("/rc"); ph((ULONG)g_msi_rc, 8); ps("/sirq"); ph(g_msi_sirq, 4); ps("/calls"); ph(g_irq_calls, 2); ps("/ar"); ph(g_msi_ar, 4); ps(" RM=stage"); ph(g_rm_stage, 1); ps("/"); ph((ULONG)g_rm_rc, 4); ps("/irq"); ph((ULONG)g_rm_irq_rc, 4); ps(" PIN="); ph(g_pci_pin, 1); ps(" BARWIN="); ph(g_nbarsel, 2); nl();
+    ps("IOCTLS="); ph(g_ioctl_n, 4); ps(" OTHER="); ph(g_bad_n, 4); ps(" LASTOTHER(cat/func)="); ph(g_bad_cf, 4);
+    ps(" LANNUM="); ph(g_lannum, 2); nl();
+    {
+diff --git a/src/os2/drv.h b/src/os2/drv.h
+index 987fe04..88e58a5 100644
+--- a/src/os2/drv.h
++++ b/src/os2/drv.h
+@@ -119,6 +119,16 @@ extern USHORT g_lannum;
+ extern UCHAR  g_mymac[6];
+ extern UCHAR  g_cfgmac;
+ extern UCHAR  g_irq_force;
++extern UCHAR  g_msi, g_msi_irq, g_nomsi, g_norm;
++extern USHORT g_psd_attach_rc, g_msi_stage;
++extern long   g_msi_rc;
++extern ULONG  g_psd_tbl;
++void   msi_init(void);
++void   rm_register(void);
++void   rm_irq_register(UCHAR level, UCHAR shared);
++extern USHORT g_rm_stage;
++extern UCHAR  g_pci_pin;
++extern long   g_rm_rc, g_rm_irq_rc;
+ void   ndis_setup_16(USHORT data16_sel, USHORT off_ndis16);
+ void   ndis_set_irq(UCHAR irq);
+ void   ndis_set_registered(USHORT ok);
+@@ -145,3 +155,5 @@ void   __cdecl dd_hook_c(void);
+ #include "wlan.h"
+ 
+ #endif
++
++extern USHORT g_msi_sirq, g_irq_calls, g_msi_ar;
+diff --git a/src/os2/ndis.c b/src/os2/ndis.c
+index ddfc174..5f83a8d 100644
+--- a/src/os2/ndis.c
++++ b/src/os2/ndis.c
+@@ -569,6 +569,16 @@ static void pi_line(char *l)
+          g_maxnss = (UCHAR)(*v == '1' ? 1 : 2);
+          return;
+       }
++      if (eqn(k, (USHORT)(e - k), "rm")) {
++         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
++         g_norm = (UCHAR)(*v == '0' ? 1 : 0);
++         return;
++      }
++      if (eqn(k, (USHORT)(e - k), "msi")) {
++         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
++         g_nomsi = (UCHAR)(*v == '0' ? 1 : 0);
++         return;
++      }
+       if (eqn(k, (USHORT)(e - k), "irq")) {
+          USHORT w = 0;
+ 
+diff --git a/src/os2/os2dd.h b/src/os2/os2dd.h
+index 401fba0..5d84434 100644
+--- a/src/os2/os2dd.h
++++ b/src/os2/os2dd.h
+@@ -165,6 +165,9 @@ extern void   __cdecl dd_speaker(USHORT on);
+ extern USHORT __cdecl dd_irq_offset(void);
+ extern USHORT __cdecl dd_timer_offset(void);
+ extern USHORT __cdecl dd_dh_settimer(USHORT handler);
++extern ULONG  __cdecl dd_psd_call(void);
++extern ULONG  __cdecl dd_rm16_far(void);
++extern ULONG  __cdecl dd_rm_call(ULONG fn, const void *args, ULONG nbytes);
+ extern void   __cdecl dd_dh_resettimer(USHORT handler);
+ extern USHORT __cdecl dd_ctxhook_offset(void);
+ extern USHORT __cdecl dd_dh_alloc_ctxhook(USHORT handler, ULONG *handle);
+diff --git a/src/os2/pci.c b/src/os2/pci.c
+index fb8b572..fb9b249 100644
+--- a/src/os2/pci.c
++++ b/src/os2/pci.c
+@@ -13,7 +13,12 @@
+ 
+ USHORT g_pci_bdf = 0xFFFF;
+ USHORT g_pci_ven, g_pci_dev, g_pci_subven, g_pci_subdev;
+-UCHAR  g_pci_rev, g_pci_irq, g_irq_force;
++UCHAR  g_pci_rev, g_pci_irq, g_pci_pin, g_irq_force;
++UCHAR  g_msi, g_msi_irq, g_nomsi, g_norm;                      /* MSI vector obtained from ACPI.PSD; PROTOCOL.INI MSI = 0 turns it off */
++USHORT g_psd_attach_rc = 0xFFFF, g_msi_stage;
++USHORT g_msi_sirq = 0xEEEE, g_irq_calls, g_msi_ar = 0xEEEE;
++long   g_msi_rc = -99;
++ULONG  g_psd_tbl;
+ ULONG  g_bar0;
+ ULONG  g_bar_len = 0x00010000UL;
+ 
+@@ -92,6 +97,7 @@ int pci_find(void)
+                g_pci_subdev = sub.w[1];
+                r.l          = cfg_rd(bdf, 0x3C);
+                g_pci_irq    = r.b[0];
++               g_pci_pin    = r.b[1];
+                r.l          = cfg_rd(bdf, 0x10);
+                g_bar0       = r.l & 0xFFFFFFF0UL;
+                if ((r.b[0] & 0x06) == 0x04 && cfg_rd(bdf, 0x14) != 0UL) {
+@@ -251,6 +257,10 @@ USHORT __cdecl dd_irq_c(void)
+ {
+    if (!g_bar0_va || !hw_irq()) {
+       g_irq_spurious++;
++      if (g_msi) {                                     /* an MSI vector is ours alone: always acknowledge it */
++         dd_dh_eoi(g_pci_irq);
++         return 1;
++      }
+       return 0;
+    }
+    g_irq_count++;
+@@ -275,15 +285,283 @@ void __cdecl dd_timer_c(void)
+    hook_arm();
+ }
+ 
++/* ---- MSI through ACPI.PSD (the interface OS/2's own AHCI/NVMe/e1000 drivers use: PsdMsiAlloc in Drv32) --------------
++ * msi_init (INIT time) attaches the ACPICA$ IDC. msi_alloc (bring-up) fetches the PSD function table, negotiates the interface
++ * version and asks function 0 for one MSI vector for our bus/device/function; the PSD programs the card's MSI capability. */
++/* Find a device driver's IDC entry by walking the driver chain, like Drv32's Dev32Help_FindDD (DevHlp AttachDD faults inside
++ * the kernel on this system when it meets a header whose selector is not valid yet). att = { ofs, cs, idcofs, idccs, 0, ds } */
++static UCHAR *rb_lin;
++static ULONG  rb_far;
++
++static int idc_setup(void)
++{
++   if (rb_lin)
++      return 0;
++   rb_far = dd_rm16_far();
++   rb_lin = (UCHAR *)rt_virt16_to_lin(rb_far);
++   return rb_lin ? 0 : -1;
++}
++
++static int drv_find(const char *name8, USHORT *att)
++{
++   UCHAR *base, *h;
++   ULONG  nx;
++   USHORT n, i;
++
++   base = (UCHAR *)KernSelToFlat(0x700000UL);
++   if (!base)
++      return -1;
++   h = base + *(USHORT *)(base + *(USHORT *)(base + 0x0A));
++   for (n = 0; n < 64 && h; n++) {
++      for (i = 0; i < 8 && h[0x0A + i] == (UCHAR)name8[i]; i++) ;
++      if (i == 8) {
++         att[0] = *(USHORT *)(h + 6);
++         att[1] = *(USHORT *)(h + 0x12);
++         att[2] = *(USHORT *)(h + 8);
++         att[3] = *(USHORT *)(h + 0x12);
++         att[4] = 0;
++         att[5] = *(USHORT *)(h + 0x14);
++         return 0;
++      }
++      nx = *(ULONG *)h;
++      if (nx == 0xFFFFFFFFUL)
++         break;
++      h = (UCHAR *)KernSelToFlat(nx);
++   }
++   return -2;
++}
++
++/* ---- Resource Manager registration (RESMGR$), the same calls Drv32's Rm1* wrappers make --------------------------------
++ * The structures live in the DATA16 block rm_blk (the RM wants 16:16 pointers). Layout of that 256-byte block: */
++#define RB_HDRV   0x00        /* ULONG driver handle                    */
++#define RB_HADP   0x04        /* ULONG adapter handle                   */
++#define RB_AHRES  0x08        /* AHRESOURCE: ULONG count, handles       */
++#define RB_DRV    0x20        /* DRIVERSTRUCT (28 bytes)                */
++#define RB_ADS    0x40        /* ADAPTERSTRUCT (24 bytes)               */
++#define RB_ADJ    0x58        /* ADJUNCT (10 bytes)                     */
++#define RB_RES    0x68        /* RESOURCESTRUCT (20 bytes)              */
++#define RB_HRES   0x80        /* ULONG resource handle (out)            */
++#define RB_NAME   0x90
++#define RB_DESC   0xA0
++#define RB_VEND   0xC0
++#define RB_ADESC  0xD0
++USHORT g_rm_stage;
++long   g_rm_rc = -1, g_rm_irq_rc = -1;
++static void rb_str(UCHAR off, const char *s)
++{
++   UCHAR *d = rb_lin + off;
++   while ((*d++ = (UCHAR)*s++) != 0) ;
++}
++
++static ULONG rb_rd(UCHAR off) { return *(ULONG *)(rb_lin + off); }
++static void  rb_wr16(USHORT off, USHORT v) { *(USHORT *)(rb_lin + off) = v; }
++static void  rb_wr32(USHORT off, ULONG v) { *(ULONG *)(rb_lin + off) = v; }
++
++/* RM calls take C-ordered argument bytes (first argument first) */
++static long rm_call2(ULONG fn, ULONG a, ULONG b)
++{
++   ULONG buf[2];
++   long  rc;
++   buf[0] = a; buf[1] = b;
++   KernSerialize16BitDD();
++   rc = (long)dd_rm_call(fn, buf, 8);
++   KernUnserialize16BitDD();
++   return rc;
++}
++
++static long rm_call2x(ULONG fn, ULONG a, ULONG b, ULONG c)
++{
++   ULONG buf[3];
++   long  rc;
++   buf[0] = a; buf[1] = b; buf[2] = c;
++   KernSerialize16BitDD();
++   rc = (long)dd_rm_call(fn, buf, 12);
++   KernUnserialize16BitDD();
++   return rc;
++}
++
++/* Register the driver and the adapter (PCI network controller) with the Resource Manager. INIT time. */
++void rm_register(void)
++{
++   ULONG buf[5];
++   long  rc;
++
++   g_rm_stage = 1;
++   if (idc_setup() || drv_find("RESMGR$ ", (USHORT *)(rb_lin + 256)))
++      return;
++   g_rm_stage = 2;
++   rb_str(RB_NAME, "IWLWIFI.OS2");
++   rb_str(RB_DESC, "Intel WiFi NDIS driver");
++   rb_str(RB_VEND, "psmedley");
++   rb_str(RB_ADESC, hw_name());
++   rb_wr32(RB_DRV + 0, rb_far + RB_NAME);             /* DrvrName     */
++   rb_wr32(RB_DRV + 4, rb_far + RB_DESC);             /* DrvrDescript */
++   rb_wr32(RB_DRV + 8, rb_far + RB_VEND);             /* VendorName   */
++   rb_lin[RB_DRV + 12] = 1;                           /* MajorVer     */
++   rb_lin[RB_DRV + 13] = 0;                           /* MinorVer     */
++   rb_wr16(RB_DRV + 14, 2026);                        /* Date: year, month, day */
++   rb_lin[RB_DRV + 16] = 12;
++   rb_lin[RB_DRV + 17] = 1;
++   rb_wr16(RB_DRV + 18, 0);                           /* DrvrFlags  DRF_STATIC  */
++   rb_wr16(RB_DRV + 20, 4);                           /* DrvrType   DRT_NETWORK */
++   rb_wr16(RB_DRV + 22, 0);                           /* DrvrSubType            */
++   rb_wr32(RB_DRV + 24, 0);                           /* DrvrCallback           */
++   rc = rm_call2(2, rb_far + RB_DRV, rb_far + RB_HDRV);          /* RMCreateDriver(pDriver, &hDriver) */
++   g_rm_rc = rc;
++   if (rc)
++      return;
++   g_rm_stage = 3;
++   rb_wr32(RB_ADJ + 0, 0);                            /* ADJUNCT: pNextAdj, AdjLength, AdjType, Adapter_Number */
++   rb_wr16(RB_ADJ + 4, 10);
++   rb_wr16(RB_ADJ + 6, 2);                            /* ADJ_ADAPTER_NUMBER */
++   rb_wr16(RB_ADJ + 8, 0);
++   rb_wr32(RB_ADS + 0, rb_far + RB_ADESC);            /* AdaptDescriptName */
++   rb_wr16(RB_ADS + 4, 0);                            /* AdaptFlags: AS_NO16MB_ADDRESS_LIMIT */
++   rb_wr16(RB_ADS + 6, 2);                            /* BaseType AS_BASE_NETWORK */
++   rb_wr16(RB_ADS + 8, 0x80);                         /* SubType  AS_SUB_OTHER (wireless) */
++   rb_wr16(RB_ADS + 10, 0);                           /* InterfaceType */
++   rb_wr16(RB_ADS + 12, 4);                           /* HostBusType AS_HOSTBUS_PCI */
++   rb_wr16(RB_ADS + 14, 0x30);                        /* HostBusWidth 32 bit */
++   rb_wr32(RB_ADS + 16, rb_far + RB_ADJ);             /* pAdjunctList */
++   rb_wr32(RB_ADS + 20, 0);
++   rb_wr32(RB_AHRES, 0);                              /* no resources yet: the interrupt is added once it is hooked */
++   /* RMCreateAdapter(hDriver, &hAdapter, pAdapter, hDevice, pAhResources) */
++   buf[0] = rb_rd(RB_HDRV);
++   buf[1] = rb_far + RB_HADP;
++   buf[2] = rb_far + RB_ADS;
++   buf[3] = 0;
++   buf[4] = rb_far + RB_AHRES;
++   KernSerialize16BitDD();
++   rc = (long)dd_rm_call(4, buf, 20);
++   KernUnserialize16BitDD();
++   g_rm_rc = rc;
++   if (rc)
++      return;
++   g_rm_stage = 4;
++}
++
++/* Add the interrupt we hooked (legacy line with its PCI pin, or the MSI vector) to the adapter's RM resources. */
++void rm_irq_register(UCHAR level, UCHAR shared)
++{
++   USHORT i;
++   long   rc;
++
++   if (g_rm_stage < 4)
++      return;
++   for (i = 0; i < 20; i += 4)
++      rb_wr32(RB_RES + i, 0);
++   rb_wr32(RB_RES + 0, 2);                            /* RS_TYPE_IRQ */
++   rb_wr16(RB_RES + 4, level);                        /* IRQLevel    */
++   rb_wr16(RB_RES + 6, g_msi ? 0 : g_pci_pin);        /* PCIIrqPin (1 = INTA ...), 0 for MSI */
++   rb_wr16(RB_RES + 8, shared ? 4 : 1);               /* RS_IRQ_SHARED / RS_IRQ_EXCLUSIVE */
++   rb_wr32(RB_HRES, 0);
++   rc = rm_call2x(8, rb_rd(RB_HDRV), rb_far + RB_HRES, rb_far + RB_RES);   /* RMAllocResource(hDriver, &hRes, pRes) */
++   g_rm_irq_rc = rc;
++   if (rc)
++      return;
++   {                                                   /* RMModifyResources(hDriver, hAdapter, RM_MODIFY_ADD, hRes) */
++      UCHAR a[16];
++      ULONG v;
++      USHORT k;
++
++      for (k = 0; k < 16; k++)
++         a[k] = 0;
++      v = rb_rd(RB_HDRV);   for (k = 0; k < 4; k++) a[k]     = (UCHAR)(v >> (8 * k));
++      v = rb_rd(RB_HADP);   for (k = 0; k < 4; k++) a[4 + k] = (UCHAR)(v >> (8 * k));
++      v = rb_rd(RB_HRES);   for (k = 0; k < 4; k++) a[10 + k] = (UCHAR)(v >> (8 * k));
++      KernSerialize16BitDD();
++      rc = (long)dd_rm_call(0x1B, a, 14);
++      KernUnserialize16BitDD();
++      g_rm_irq_rc = rc;
++   }
++}
++
++/* The PSD is cdecl but does not preserve ebx/esi/edi (and its stack handling is not trusted): save every register and the stack pointer
++ * in globals around the call and restore them after it. Serialised by KernSerialize16BitDD / single bring-up thread. */
++ULONG g_psd_esp, g_psd_ret, g_msi_cnt, g_psd_req[2];
++USHORT g_msi_addr[4];
++UCHAR g_msi_v;
++extern int psd_call3(ULONG fn, void *a, void *b, void *c);
++#pragma aux psd_call3 = "pushad" "mov g_psd_esp,esp" "push ecx" "push ebx" "push edx" "call eax" "mov esp,g_psd_esp" "mov g_psd_ret,eax" "popad" "mov eax,g_psd_ret" parm [eax] [edx] [ebx] [ecx] value [eax] modify [eax ebx ecx edx esi edi];
++extern int psd_call1(ULONG fn, void *a);
++#pragma aux psd_call1 = "pushad" "mov g_psd_esp,esp" "push edx" "call eax" "mov esp,g_psd_esp" "mov g_psd_ret,eax" "popad" "mov eax,g_psd_ret" parm [eax] [edx] value [eax] modify [eax ebx ecx edx esi edi];
++static UCHAR g_psd_ver[0x24];
++
++void msi_init(void)
++{
++   g_psd_attach_rc = (USHORT)(idc_setup() || drv_find("ACPICA$ ", (USHORT *)(rb_lin + 268)));
++}
++
++static int msi_alloc(UCHAR *irq)
++{
++   ULONG  tbl;
++   int    rc;
++
++   g_msi_cnt = 1; g_msi_v = 0;
++   g_msi_stage = 1;
++   if (g_psd_attach_rc)
++      return -1;
++   if (!g_psd_tbl) {
++      KernSerialize16BitDD();
++      tbl = dd_psd_call();
++      KernUnserialize16BitDD();
++      g_msi_stage = 2;
++      if (!tbl || *(ULONG *)tbl != 0x8CUL)
++         return -2;
++      g_psd_req[0] = 0x8DUL;
++      g_psd_req[1] = (ULONG)(void *)g_psd_ver;
++      psd_call1(*(ULONG *)(tbl + 0x84), g_psd_req);
++      g_psd_tbl = tbl;
++   }
++   g_msi_stage = 3;
++   g_msi_addr[0] = 0;
++   g_msi_addr[1] = (USHORT)(g_pci_bdf >> 8);
++   g_msi_addr[2] = (USHORT)((g_pci_bdf >> 3) & 0x1F);
++   g_msi_addr[3] = (USHORT)(g_pci_bdf & 7);
++   rc = psd_call3(*(ULONG *)(g_psd_tbl + 4), g_msi_addr, &g_msi_cnt, &g_msi_v);
++   g_msi_rc = rc;
++   if (rc || !g_msi_v)
++      return -3;
++   *irq = g_msi_v;
++   g_msi_stage = 4;
++   return 0;
++}
++
+ int irq_hook(void)
+ {
+    USHORT rc;
++   UCHAR  mv = 0;
+ 
+    if (g_irq_force)                                    /* PROTOCOL.INI IRQ = n: the line the card really uses, when the PCI line register is wrong */
+       g_pci_irq = g_irq_force;
+ 
++   g_irq_calls++;
+    if (g_irq_hooked)
+       return 0;
++   if (!g_nomsi && !g_irq_force) {
++      int ar = 0;
++      if (!g_msi)
++         ar = msi_alloc(&mv);
++      else
++         mv = g_msi_irq;
++      g_msi_ar = (USHORT)ar;
++      g_msi_irq = mv;
++      if (ar == 0) {
++         g_msi_stage = 7;
++         KernSerialize16BitDD();
++         rc = dd_dh_setirq(dd_irq_offset(), mv, 0);
++         KernUnserialize16BitDD();
++         g_msi_sirq = rc;
++         if (rc == 0) {
++            g_msi = 1;
++            g_pci_irq = mv;
++            g_irq_hooked = 1;
++            rm_irq_register(mv, 0);
++            goto hooked;
++         }
++         g_msi_stage = 5;                              /* vector allocated but SetIRQ refused: fall back to the legacy line */
++      }
++   }
+    if (g_pci_irq == 0 || g_pci_irq == 0xFF)
+       return -1;
+    KernSerialize16BitDD();
+@@ -292,6 +570,8 @@ int irq_hook(void)
+    if (rc)
+       return -2;
+    g_irq_hooked = 1;
++   rm_irq_register(g_pci_irq, 1);
++hooked:
+    KernSerialize16BitDD();
+    rc = dd_dh_settimer(dd_timer_offset());
+    KernUnserialize16BitDD();
+diff --git a/src/os2/rt32.asm b/src/os2/rt32.asm
+index f4bcedf..78db5d1 100644
+--- a/src/os2/rt32.asm
++++ b/src/os2/rt32.asm
+@@ -54,6 +54,11 @@ endm
+ DATA16 segment
+         extrn DOS32FLATDS             : abs
+         extrn init16_gdt_sels         : word
++        extrn psd_name                : byte
++        extrn psd_att                 : word
++        extrn rm_name                 : byte
++        extrn rm_att                  : word
++        extrn rm_blk                  : byte
+ DATA16 ends
+ 
+ CODE16 segment
+@@ -61,6 +66,8 @@ CODE16 segment
+         extrn irq_entry_16            : far
+         extrn ctxhook_entry_16        : far
+         extrn timer_entry_16          : far
++        extrn psd_idc_16              : far
++        extrn rm_idc_16               : far
+         extrn ndis16_tramp_rxchain    : far
+         extrn ndis16_tramp_indcomplete: far
+ CODE16 ends
+@@ -85,6 +92,10 @@ DATA32 segment
+ ndis16_rxchain_1632     dd offset CODE16:ndis16_tramp_rxchain
+                         dw seg    CODE16:ndis16_tramp_rxchain
+                         dw 0
++rm16_blk_far            dw offset DATA16:rm_blk         ; 16:16 pointer to DATA16:rm_blk (offset, selector)
++                        dw seg    DATA16:rm_blk
++rm_ret_save             dd 0
++rm_ebp_save             dd 0
+ ndis16_indcomp_1632     dd offset CODE16:ndis16_tramp_indcomplete
+                         dw seg    CODE16:ndis16_tramp_indcomplete
+                         dw 0
+@@ -515,6 +526,95 @@ thunk1632_devhelp:
+         ret
+ DevHlp endp
+ 
++; ---- ACPI.PSD (ACPICA$) interface: used to allocate an MSI vector -------------------------------
++
++; ULONG __cdecl dd_psd_call(void): IDC call into ACPICA$; returns the PSD function-table pointer, or 0
++        align 4
++        public _dd_psd_call
++_dd_psd_call proc near
++        push    ebp
++        mov     ebp, esp
++        push    ebx
++        push    esi
++        push    edi
++        call    PsdCall
++        pop     edi
++        pop     esi
++        pop     ebx
++        pop     ebp
++        ret
++_dd_psd_call endp
++
++        align 4
++PsdCall proc near
++        THUNK_TO_16
++        jmp     far ptr CODE16:psd_idc_16
++        align 4
++        public thunk1632_psd
++thunk1632_psd:
++        THUNK_TO_32
++        ret
++PsdCall endp
++
++; ---- Resource Manager (RESMGR$) ----------------------------------------------------------------------------
++
++; ULONG __cdecl dd_rm16_far(void): 16:16 pointer to the DATA16 scratch block (offset in the low word)
++        align 4
++        public _dd_rm16_far
++_dd_rm16_far proc near
++        mov     eax, dword ptr [rm16_blk_far]
++        ret
++_dd_rm16_far endp
++
++; ULONG __cdecl dd_rm_call(ULONG fn, const void *args, ULONG nbytes)
++; Copies 'nbytes' (multiple of 2) of C-ordered argument bytes onto the stack and calls the RM IDC entry with function 'fn'.
++        align 4
++        public _dd_rm_call
++_dd_rm_call proc near
++        push    ebp
++        mov     ebp, esp
++        push    ebx
++        push    esi
++        push    edi
++        mov     dword ptr [rm_ebp_save], ebp
++        mov     ecx, dword ptr [ebp + 16]
++        add     ecx, 3
++        and     ecx, 0FFFFFFFCh
++        sub     esp, ecx
++        mov     edi, esp
++        mov     esi, dword ptr [ebp + 12]
++        mov     ecx, dword ptr [ebp + 16]
++        add     ecx, 3
++        shr     ecx, 2
++        cld
++        rep     movsd
++        push    dword ptr [ebp + 8]
++        call    RmCallT
++        mov     ebp, dword ptr [rm_ebp_save]
++        lea     esp, [ebp - 12]
++        pop     edi
++        pop     esi
++        pop     ebx
++        pop     ebp
++        ret
++_dd_rm_call endp
++
++        align 4
++RmCallT proc near
++        pop     dword ptr [rm_ret_save]
++        THUNK_TO_16
++        pop     eax
++        jmp     far ptr CODE16:rm_idc_16
++        align 4
++        public thunk1632_rm
++thunk1632_rm:
++        THUNK_TO_32
++        mov     ecx, DOS32FLATDS
++        mov     ds, ecx
++        mov     es, ecx
++        jmp     dword ptr [rm_ret_save]
++RmCallT endp
++
+ ; USHORT __cdecl dd_irq_offset(void): 16-bit offset of CODE16:irq_entry_16 for DevHlp_SetIRQ
+ ; MUST use 16-bit "mov ax, offset" (LX 16-bit offset fixup src=0x05); a 32-bit "mov eax, offset"
+ ; generates a 32-bit flat linear fixup (src=0x07) whose low 16 bits include the object base!
+diff --git a/src/os2/startup16.asm b/src/os2/startup16.asm
+index 51b1df1..eb6f6e4 100644
+--- a/src/os2/startup16.asm
++++ b/src/os2/startup16.asm
+@@ -61,6 +61,8 @@ CODE32 segment
+         extrn CTXHOOK32_          : far
+         extrn TIMER32_            : far
+         extrn thunk1632_devhelp   : far
++        extrn thunk1632_psd       : far
++        extrn thunk1632_rm        : far
+ CODE32 ends
+ 
+ ; External 16-bit helpers in ndis16.asm and end16.asm
+@@ -129,6 +131,29 @@ init16_gdt_sels dw 16 dup (0)           ; 16:16 scratch array for AllocGDTSelect
+ init16_pbuf     db 256 dup (0)          ; PROTOCOL.INI read chunk
+ init16_mbuf     db 1024 dup (0)         ; /V boot banner output buffer
+ 
++; ACPI.PSD IDC (ACPICA$): attach record filled by DevHlp AttachDD (ofs/cs real, ofs/cs prot, ds real, ds prot),
++; and the fixed request packet that returns the PSD function-table pointer at offset 13h.
++        public psd_name
++psd_name        db 'ACPICA$', 0
++        public psd_att
++        public psd_pkt
++psd_pkt         db 1Dh, 0, 10h, 0, 0, 0, 0, 0
++                db 0, 0, 0, 0, 0, 88h, 9Fh, 0
++                db 0, 0, 0
++psd_res         db 10 dup (0)
++; Resource Manager (RESMGR$) IDC record and a scratch block for the RM structures (all RM pointers are 16:16 into DATA16)
++        public rm_name
++rm_name         db 'RESMGR$', 0
++        public rm_sv_ds
++rm_sv_ds        dw 0
++        public rm_sv_es
++rm_sv_es        dw 0
++        public rm_blk
++rm_blk          db 256 dup (0)             ; RM structures (flat-accessible from the 32-bit code, 16:16 pointers for the RM)
++        public rm_att
++rm_att          dw 6 dup (0)               ; rm_blk + 256: RESMGR$ IDC record (filled by the driver-chain walk in pci.c)
++        public psd_att
++psd_att         dw 6 dup (0)               ; rm_blk + 268: ACPICA$ IDC record
+ szHelpName      db 'IWLHLP$', 0
+ szProtoIni      db '\IBMCOM\PROTOCOL.INI', 0
+ 
+@@ -457,6 +482,74 @@ timer_entry_16 proc far
+         retf
+ timer_entry_16 endp
+ 
++; ---- ACPI.PSD IDC call (entered via far jmp from CODE32:PsdCall, stack already thunked to 16-bit) ----
++; Returns EAX = function-table pointer written by the PSD at psd_pkt+13h (0 = no PSD / failure).
++        align 2
++        public psd_idc_16
++psd_idc_16 proc far
++        push    ds
++        push    es
++        pushad
++        mov     ax, DATA16
++        mov     ds, ax
++        mov     es, ax
++        xor     eax, eax
++        mov     dword ptr psd_res, eax
++        cmp     dword ptr psd_att + 4, eax
++        je      short @@pi_done
++        push    dword ptr psd_att + 4        ; PSD IDC entry (off:cs)
++        mov     bp, sp
++        mov     ax, word ptr psd_att + 0Ah   ; PSD data selector
++        push    es
++        mov     bx, offset DATA16:psd_pkt
++        push    bx
++        mov     ds, ax
++        call    dword ptr ss:[bp]
++        add     sp, 8
++        mov     ax, DATA16
++        mov     ds, ax
++        mov     es, ax
++@@pi_done:
++        mov     eax, dword ptr psd_res
++        mov     bp, sp
++        mov     dword ptr ss:[bp + 28], eax  ; into the saved EAX slot of PUSHAD
++        popad
++        pop     es
++        pop     ds
++        jmp     far ptr FLAT:thunk1632_psd
++psd_idc_16 endp
++
++; ---- Resource Manager IDC call (entered via far jmp from CODE32:RmCallT) ---------------------------------------
++; AX = RM function number; SP points at the C-style argument block. Reproduces the call frame the OS/2 RM entry expects
++; (the same sequence Drv32's CallRM uses). Returns EAX = RM return code (AX zero-extended).
++        align 2
++        public rm_idc_16
++rm_idc_16 proc far
++        mov     bx, es                          ; keep the caller's (flat) DS/ES: the stack thunk back needs them
++        mov     cx, DATA16
++        mov     es, cx
++        mov     es:rm_sv_es, bx
++        mov     bx, ds
++        mov     es:rm_sv_ds, bx
++        mov     ds, cx
++        push    cs
++        push    offset CODE16:@@rm_ret
++        enter   0, 0
++        sub     sp, 4
++        enter   0, 0
++        push    ax
++        call    dword ptr rm_att + 4
++@@rm_ret:
++        mov     cx, DATA16
++        mov     ds, cx
++        mov     bx, rm_sv_es
++        mov     cx, rm_sv_ds
++        mov     es, bx
++        mov     ds, cx
++        movzx   eax, ax
++        jmp     far ptr FLAT:thunk1632_rm
++rm_idc_16 endp
++
+ ; ---- DevHlp 32->16 trampoline ------------------------------------------------------------
+ ; Entered via far jmp from CODE32:DevHlp with stack already thunked to 16-bit.
+ ; Loads both DS and ES with DATA16 so 16-bit OS2KRNL DevHlp never sees flat 32-bit ES (0160).
+diff --git a/src/os2/strat.c b/src/os2/strat.c
+index 6e51053..4934527 100644
+--- a/src/os2/strat.c
++++ b/src/os2/strat.c
+@@ -177,6 +177,7 @@ void __cdecl rt_init32(FARPTR16 rp_fp16, USHORT data16_sel, USHORT off_init16, U
+       g_init16->init_rc = STDON | STERR | ERROR_I24_GEN_FAILURE;
+       return;
+    }
++   msi_init();
+    ndis_set_irq(g_pci_irq);
+    dd_step(3);
+    if (STOP_HERE(3)) { g_init16->init_stop = 3; return; }
+@@ -197,6 +198,8 @@ void __cdecl rt_init32_done(void)
+ 
+    nrc = g_init16->ndis_reg_rc;
+    ndis_set_registered((USHORT)(nrc == 0));
++   if (!g_norm)                                        /* PROTOCOL.INI RM = 0 skips the Resource Manager registration */
++      rm_register();
+    dd_step(5);
+    if (STOP_HERE(5))
+       return;
