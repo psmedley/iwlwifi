@@ -1111,6 +1111,7 @@ int hw_data_tx(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT
 
 /* AX200: a compressed block-ack notification (COMPRESSED_BA_RES v4): the ring indices of our queue up to which the A-MPDU frames are done. */
 UCHAR g_ba_dump[48], g_txr_dump[48];
+USHORT g_rxrate[3][3];                           /* received frames by kind (beacon/probe response, unicast to others, rest) and modulation (CCK, OFDM, HT) */
 USHORT g_txrlog[16][4], g_txrlog_n;                /* non-GEN2: per TX response: status, failure_frame/rts, media time, the word before the status */
 
 void iwl22_ba_notif(UCHAR FAR *p, USHORT len)
@@ -1376,5 +1377,12 @@ void iwl_rx_mpdu(UCHAR FAR *p, USHORT len)
    c = c ? -c : -256;
    r = a > b ? a : b;
    r = r > c ? r : c;
+   {
+      ULONG rf = g_phy.rate_n_flags;
+      int   kd = (f[0] == 0x80 || f[0] == 0x50) ? 0 : ((bc >= 10 && !(f[4] & 1)) ? 1 : 2);
+      int   md = (rf & 0x100UL) ? 2 : ((rf & 0x200UL) ? 0 : 1);
+
+      g_rxrate[kd][md]++;
+   }
    sta_rx_frame(f, bc, (UCHAR)g_phy.channel, (short)r, fl, g_phy.system_timestamp);
 }
