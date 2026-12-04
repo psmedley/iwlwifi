@@ -906,8 +906,9 @@ void sta_rx_frame(UCHAR FAR *f, USHORT len, UCHAR chan, short rssi, USHORT rxfla
       if (len >= 16 && (f[0] == 0x80 || f[0] == 0x50))
          g_jcap_bcn++;
       else if (len >= 16 && mac_eq(f + 4, (UCHAR FAR *)g_mymac)) {   /* frames addressed to us */
-         g_jcap_tous++;
          UCHAR FAR *c = (UCHAR FAR *)g_jcap[g_jcap_n & 7];
+
+         g_jcap_tous++;
 
          c[0] = f[0]; c[1] = f[1]; c[2] = chan; c[3] = (UCHAR)rssi;
          c[4] = (UCHAR)len; c[5] = (UCHAR)(len >> 8);
