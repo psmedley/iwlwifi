@@ -16,7 +16,7 @@
  */
 #include "iwl.h"
 
-USHORT g_tx_ok, g_tx_fail, g_rx_mpdu, g_rx_crc, g_rx_decfail;
+USHORT g_tx_ok, g_tx_fail, g_rx_mpdu, g_rx_crc, g_rx_decfail, g_rx_nophy, g_rx_phybig;
 USHORT g_tx_last_st, g_tx_last_fail, g_tx_st_hist[4];
 ULONG  g_tx_last_rate;
 
@@ -1332,8 +1332,14 @@ void iwl_rx_mpdu(UCHAR FAR *p, USHORT len)
       }
       fl |= RXF_DECRYPTED;
    }
-   if (!g_phy_ok || g_phy.cfg_phy_cnt > 20)
+   if (!g_phy_ok) {
+      g_rx_nophy++;
       return;
+   }
+   if (g_phy.cfg_phy_cnt > 20) {
+      g_rx_phybig++;
+      return;
+   }
    e = g_phy.non_cfg_phy[1];                       /* energy per antenna (A, B, C), positive dBm below 0     */
    a = (int)(e & 0xFFUL);
    b = (int)((e >> 8) & 0xFFUL);

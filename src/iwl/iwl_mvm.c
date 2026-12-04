@@ -911,7 +911,7 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
       ps(" cmd="); ph(g_uerrlog[13], 8); ps(" isr="); ph(g_uerrlog[14], 8); nl();
    }
    ps("SCAN n="); ph(g_scan_n, 4); ps(" done="); ph(g_scan_done, 1); ps(" MPDU="); ph(g_rx_mpdu, 4);
-   ps(" CRC="); ph(g_rx_crc, 4); ps(" DECFAIL="); ph(g_rx_decfail, 4); ps(" TXOK="); ph(g_tx_ok, 4);
+   ps(" CRC="); ph(g_rx_crc, 4); { extern USHORT g_rx_nophy, g_rx_phybig; ps(" NOPHY="); ph(g_rx_nophy, 4); ps(" PHYBIG="); ph(g_rx_phybig, 4); } ps(" DECFAIL="); ph(g_rx_decfail, 4); ps(" TXOK="); ph(g_tx_ok, 4);
    ps(" TXFAIL="); ph(g_tx_fail, 4); ps(" TXQ="); ph(iwl_txq_queued(QI_BE), 2); nl();
    ps("POWER save="); ph(g_powersave, 1); nl();
    if (g_cfg && IWL_IS_DVM(g_cfg->family))
