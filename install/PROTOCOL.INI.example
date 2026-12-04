@@ -63,3 +63,4 @@
 ; Diagnostics for the 7265 2.4 GHz join: RXCH = 2 (both receive chains in the PHY context), TEOFF = 1 (no session-protection time event)
 ;   RXCH = 2
 ;   TEOFF = 1
+;   SCANCCK = 1      (7000 family diagnostic: the scan's 2.4 GHz probe requests go out at CCK 1 Mbit/s)

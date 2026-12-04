@@ -11,6 +11,7 @@
 #include "iwl.h"
 
 USHORT g_scan_done, g_scan_n;
+UCHAR  g_scancck;                              /* SCANCCK = 1 diagnostic (7000 family): 2.4 GHz probe requests at CCK 1 Mbit/s */
 static DMA    g_sbuf;
 static USHORT g_sbuf_ok;
 
@@ -145,7 +146,7 @@ static int hw_scan_lmac(void)
    ant = (ant & 1UL) ? 0x4000UL : ((ant & 2UL) ? 0x8000UL : 0x4000UL);   /* RATE_MCS_ANT_A / B               */
    for (i = 0; i < 2; i++) {                       /* tx_cmd[0] 2.4 GHz, [1] 5 GHz: 6 Mbit/s OFDM            */
       put32(r + 32 + i * 12, TX_CMD_FLG_SEQ_CTL | TX_CMD_FLG_BT_DIS);
-      put32(r + 36 + i * 12, 13UL | ant);
+      put32(r + 36 + i * 12, (i == 0 && g_scancck) ? (0x0AUL | 0x200UL | ant) : (13UL | ant));   /* SCANCK = 1 diagnostic: the 2.4 GHz probe request goes out at CCK 1 Mbit/s, so the answers come back as CCK */
       r[40 + i * 12] = AUX_STA_ID;
    }
    r[56] = 0;                                      /* direct_scan[0]: the wildcard SSID (element 0, length 0) */

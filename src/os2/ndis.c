@@ -590,6 +590,12 @@ static void pi_line(char *l)
          g_probetest = (UCHAR)(*v == '1');
          return;
       }
+      if (eqn(k, (USHORT)(e - k), "scancck")) {
+         extern UCHAR g_scancck;
+         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
+         g_scancck = (UCHAR)(*v == '1');
+         return;
+      }
       if (eqn(k, (USHORT)(e - k), "rxch")) {
          extern UCHAR g_rxch;
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
