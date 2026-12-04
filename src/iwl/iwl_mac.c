@@ -1156,6 +1156,7 @@ void iwl_tx_done(UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
       }
       return;
    }
+   fmemcpy((UCHAR FAR *)g_txr_dump, p, len < 48 ? len : 48);   /* the whole TX response of the last frame (non-GEN2 path too) */
    if (p[2] == 0)
       rs_resp(p[3]);                               /* failure_rts == 0: data statistics for the rate ladder   */
    if (p[0] > 1 && iwl_txq_present(QI_AGG) && qid == iwl_txq_qid(QI_AGG)) {

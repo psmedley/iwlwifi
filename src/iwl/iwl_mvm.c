@@ -931,6 +931,7 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
    txa_status(ps, ph, nl);
    ps("ASYNC ok="); ph(g_async_ok, 4); ps(" fail="); ph(g_async_fail, 4); nl();
    { { extern UCHAR g_promisc; ps("PROMISC="); ph(g_promisc, 1); ps(" "); } ps("BTCOEX="); ph(g_btmode, 1); ps(" "); } { extern UCHAR g_mgmt24; extern ULONG g_mgmt_rate; ps("MGMT24="); ph(g_mgmt24, 1); ps(" mgmtrate="); ph(g_mgmt_rate, 8); nl(); }
+   if (g_cfg && !IWL_IS_GEN2(g_cfg->family)) { extern UCHAR g_txr_dump[48]; USHORT k; ps("LASTTXR "); for (k = 0; k < 48; k++) ph(g_txr_dump[k], 2); nl(); }
    ps("TXST last="); ph(g_tx_last_st, 4); ps(" retries="); ph(g_tx_last_fail, 2); ps(" rate="); ph(g_tx_last_rate, 8);
    ps(" hist(ok,direct,fail,other)="); for (i = 0; i < 4; i++) { ph(g_tx_st_hist[i], 4); ps(i < 3 ? "," : ""); } nl();
 }
