@@ -579,6 +579,12 @@ static void pi_line(char *l)
          g_nomsi = (UCHAR)(*v == '0' ? 1 : 0);
          return;
       }
+      if (eqn(k, (USHORT)(e - k), "mgmt24")) {
+         extern UCHAR g_mgmt24;
+         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
+         g_mgmt24 = (UCHAR)(*v - '0');
+         return;
+      }
       if (eqn(k, (USHORT)(e - k), "irq")) {
          USHORT w = 0;
 

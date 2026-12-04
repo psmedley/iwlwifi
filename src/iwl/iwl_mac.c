@@ -27,6 +27,7 @@ static USHORT g_mac_on, g_bind_on, g_sta_on, g_te_on, g_assoc_on;
 static ULONG  g_te_uid;
 static UCHAR  g_ptk[16];
 static ULONG  g_pn_lo;                          /* CCMP packet number (low 32 bits; the high 16 stay 0)    */
+UCHAR g_mgmt24;
 static ULONG  g_mgmt_rate;                      /* rate_n_flags of management frames (lowest basic rate)   */
 static UCHAR  g_basic_cck, g_basic_ofdm;        /* basic-rate bitmaps: CCK 1,2,5.5,11; OFDM 6..54           */
 static UCHAR  g_ap_rates_cck, g_ap_rates_ofdm;  /* every rate the AP supports                               */
@@ -96,7 +97,9 @@ static void scan_rates(UCHAR FAR *ie, USHORT len, UCHAR hi)
    /* the lowest basic rate sends management frames */
    if (!hi && g_basic_cck) {
       for (k = 0; k < 4 && !(g_basic_cck & (1 << k)); k++) ;
-      g_mgmt_rate = rate_code(k);
+      g_mgmt_rate = rate_code((g_mgmt24 & 1) ? 4 : k);      /* MGMT24 = 1: OFDM 6M instead of CCK (diagnostic)              */
+      if (g_mgmt24 & 2)
+         g_mgmt_rate = (g_mgmt_rate & ~RATE_MCS_ANT_A_MSK) | RATE_MCS_ANT_B_MSK;   /* MGMT24 = 2: antenna B */
    } else {
       for (k = 0; k < 8 && !(g_basic_ofdm & (1 << k)); k++) ;
       g_mgmt_rate = rate_code(k < 8 ? 4 + k : 4);
