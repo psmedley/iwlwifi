@@ -476,8 +476,11 @@ void rm_irq_register(UCHAR level, UCHAR shared)
    }
 }
 
-typedef int (__cdecl *PSDFN3)(void *addr, ULONG *count, UCHAR *irq);
-typedef int (__cdecl *PSDFN1)(void *arg);
+/* The PSD is cdecl but does not preserve ebx/esi/edi, so the compiler must assume they are trashed across the call */
+extern int psd_call3(ULONG fn, void *a, void *b, void *c);
+#pragma aux psd_call3 = "push ecx" "push ebx" "push edx" "call eax" "add esp,12" parm [eax] [edx] [ebx] [ecx] value [eax] modify [eax ebx ecx edx esi edi];
+extern int psd_call1(ULONG fn, void *a);
+#pragma aux psd_call1 = "push edx" "call eax" "add esp,4" parm [eax] [edx] value [eax] modify [eax ebx ecx edx esi edi];
 static UCHAR g_psd_ver[0x24];
 
 void msi_init(void)
@@ -504,7 +507,7 @@ static int msi_alloc(UCHAR *irq)
          return -2;
       req[0] = 0x8DUL;
       req[1] = (ULONG)(void *)g_psd_ver;
-      ((PSDFN1)(*(ULONG *)(tbl + 0x84)))(req);
+      psd_call1(*(ULONG *)(tbl + 0x84), req);
       g_psd_tbl = tbl;
    }
    g_msi_stage = 3;
@@ -512,7 +515,7 @@ static int msi_alloc(UCHAR *irq)
    addr[1] = (USHORT)(g_pci_bdf >> 8);
    addr[2] = (USHORT)((g_pci_bdf >> 3) & 0x1F);
    addr[3] = (USHORT)(g_pci_bdf & 7);
-   rc = ((PSDFN3)(*(ULONG *)(g_psd_tbl + 4)))(addr, &cnt, &v);
+   rc = psd_call3(*(ULONG *)(g_psd_tbl + 4), addr, &cnt, &v);
    g_msi_rc = rc;
    if (rc || !v)
       return -3;
