@@ -27,6 +27,7 @@
    ; MGMT24 = 1      ; 2.4 GHz diagnostic: send management frames at OFDM 6M (1), on antenna B (2), or both (3)
    ; BTCOEX = n      ; 7000 family diagnostic: Bluetooth coexistence mode 0 off, 1 NW, 2 BT, 3 WIFI (default), 4 do not send
    ; PROMISC = 1     ; diagnostic: the firmware passes frames for other stations and control frames (joins log frames to us)
+   ; PROBETEST = 1   ; diagnostic: send a directed probe request from the host before authenticating (does the AP answer it? status prspjoin)
 ; RM = 0          ; do not register with the Resource Manager (default: register)
 ; IRQ = 18
 

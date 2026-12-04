@@ -33,7 +33,8 @@ USHORT g_link_lost, g_ap_dropped;               /* g_ap_dropped: the AP sent a d
 net_t *g_jnet;
 USHORT g_rx_mgmt[16];
 UCHAR  g_jcap[8][20];                                   /* frames seen while a join is in progress: fc0 fc1 chan rssi len(2) a1(6) a2(6) (not beacons / probe responses) */
-USHORT g_jcap_n, g_jcap_bcn, g_jcap_all, g_jcap_ctl, g_jcap_tous, g_prsp24, g_prsp5;
+UCHAR g_probetest;
+USHORT g_pjoin, g_jcap_n, g_jcap_bcn, g_jcap_all, g_jcap_ctl, g_jcap_tous, g_prsp24, g_prsp5;
 USHORT g_rx_8023, g_tx_8023;
 USHORT g_rx_eapol, g_rx_ndis, g_rx_nobuf, g_rx_data, g_rx_drop[8], g_tx_data, g_tx_busy;
 
@@ -272,6 +273,23 @@ static int tx_auth(void)
    g_frame[26] = 1; g_frame[27] = 0;                   /* transaction sequence 1                            */
    g_frame[28] = g_frame[29] = 0;                      /* status                                            */
    return hw_mgmt_tx((UCHAR FAR *)g_frame, 30);
+}
+
+/* PROBETEST = 1 diagnostic: a unicast probe request to the AP sent by the host transmit path (the way the authentication goes out):
+ * does the AP answer a host-sent frame? Answers are counted in g_pjoin. */
+static int tx_probe(net_t *n)
+{
+   USHORT i, k = 24;
+   UCHAR  hi = (UCHAR)(n->ch > 14);
+
+   mgmt_hdr(0x40);
+   g_frame[k++] = 0;  g_frame[k++] = n->len;
+   for (i = 0; i < n->len; i++)
+      g_frame[k++] = (UCHAR)n->ssid[i];
+   g_frame[k++] = 1;  g_frame[k++] = 8;
+   for (i = 0; i < 8; i++)
+      g_frame[k++] = hi ? g_rates5[i] : g_rates24[i];
+   return hw_mgmt_tx((UCHAR FAR *)g_frame, k);
 }
 
 static int tx_deauth(void)
@@ -901,6 +919,7 @@ void sta_rx_frame(UCHAR FAR *f, USHORT len, UCHAR chan, short rssi, USHORT rxfla
 
    if (len >= 24 && f[0] == 0x50 && mac_eq(f + 4, (UCHAR FAR *)g_mymac)) {   /* a probe response addressed to us: our probe request was heard */
       if (chan <= 14) g_prsp24++; else g_prsp5++;
+      if (g_prepared && !g_joined) g_pjoin++;
    }
    if (g_prepared && !g_joined) {                       /* diagnostics: what arrives while we wait for the auth / assoc reply */
       g_jcap_all++;
@@ -1162,6 +1181,13 @@ int sta_join(UCHAR FAR *want_bssid, USHORT any)
    if (hw_join_prepare(n)) { g_jfail = 9; abort_join(); return -1; }
    g_prepared = 1;
 
+   if (g_probetest) {
+      static USHORT never;
+
+      never = 0;
+      tx_probe(n);
+      hw_wait(&never, 200);
+   }
    for (att = 1; att <= 3; att++) {                       /* open-system authentication                        */
       g_auth_rx = 0;
       if (tx_auth()) { g_jfail = 10; abort_join(); return -1; }

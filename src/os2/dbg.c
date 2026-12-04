@@ -334,7 +334,7 @@ static void build_status(void)
    ps("MGMTRX(from the AP, subtype 0-15; 1 assoc resp, 11 auth, 12 deauth, 10 disassoc, 13 action)=");
    for (i = 0; i < 16; i++) { ph(g_rx_mgmt[i], 2); ps(i < 15 ? "," : ""); }
    nl();
-   ps("JOINRX all="); ph(g_jcap_all, 4); ps(" beacons="); ph(g_jcap_bcn, 4); ps(" other="); ph(g_jcap_n, 4); ps(" ackstous="); ph(g_jcap_ctl, 4); ps(" tous="); ph(g_jcap_tous, 4); ps(" prsp24="); ph(g_prsp24, 4); ps(" prsp5="); ph(g_prsp5, 4);
+   ps("JOINRX all="); ph(g_jcap_all, 4); ps(" beacons="); ph(g_jcap_bcn, 4); ps(" other="); ph(g_jcap_n, 4); ps(" ackstous="); ph(g_jcap_ctl, 4); ps(" tous="); ph(g_jcap_tous, 4); ps(" prsp24="); ph(g_prsp24, 4); ps(" prsp5="); ph(g_prsp5, 4); ps(" PROBETEST="); ph(g_probetest, 1); ps(" prspjoin="); ph(g_pjoin, 4);
    ps(" (fc0 fc1 chan rssi len a1 a2, oldest first):");
    for (i = 0; i < 8 && i < (int)g_jcap_n; i++) {
       UCHAR *c = (UCHAR *)g_jcap[(g_jcap_n > 8 ? g_jcap_n + i : i) & 7];

@@ -585,6 +585,11 @@ static void pi_line(char *l)
          g_promisc = (UCHAR)(*v == '1');
          return;
       }
+      if (eqn(k, (USHORT)(e - k), "probetest")) {
+         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
+         g_probetest = (UCHAR)(*v == '1');
+         return;
+      }
       if (eqn(k, (USHORT)(e - k), "btcoex")) {
          extern UCHAR g_btmode;
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
