@@ -33,7 +33,7 @@ USHORT g_link_lost, g_ap_dropped;               /* g_ap_dropped: the AP sent a d
 net_t *g_jnet;
 USHORT g_rx_mgmt[16];
 UCHAR  g_jcap[8][20];                                   /* frames seen while a join is in progress: fc0 fc1 chan rssi len(2) a1(6) a2(6) (not beacons / probe responses) */
-USHORT g_jcap_n, g_jcap_bcn, g_jcap_all, g_jcap_ctl, g_jcap_tous;
+USHORT g_jcap_n, g_jcap_bcn, g_jcap_all, g_jcap_ctl, g_jcap_tous, g_prsp24, g_prsp5;
 USHORT g_rx_8023, g_tx_8023;
 USHORT g_rx_eapol, g_rx_ndis, g_rx_nobuf, g_rx_data, g_rx_drop[8], g_tx_data, g_tx_busy;
 
@@ -899,6 +899,9 @@ void sta_rx_frame(UCHAR FAR *f, USHORT len, UCHAR chan, short rssi, USHORT rxfla
    USHORT hl, elen;
    int    bi;
 
+   if (len >= 24 && f[0] == 0x50 && mac_eq(f + 4, (UCHAR FAR *)g_mymac)) {   /* a probe response addressed to us: our probe request was heard */
+      if (chan <= 14) g_prsp24++; else g_prsp5++;
+   }
    if (g_prepared && !g_joined) {                       /* diagnostics: what arrives while we wait for the auth / assoc reply */
       g_jcap_all++;
       if (len >= 10 && (f[0] & 0x0C) == 0x04 && mac_eq(f + 4, (UCHAR FAR *)g_mymac))
