@@ -590,6 +590,12 @@ static void pi_line(char *l)
          g_probetest = (UCHAR)(*v == '1');
          return;
       }
+      if (eqn(k, (USHORT)(e - k), "phyre")) {
+         extern UCHAR g_phyre;
+         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
+         g_phyre = (UCHAR)(*v - '0');
+         return;
+      }
       if (eqn(k, (USHORT)(e - k), "btcoex")) {
          extern UCHAR g_btmode;
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
