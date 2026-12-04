@@ -27,7 +27,7 @@ static USHORT g_mac_on, g_bind_on, g_sta_on, g_te_on, g_assoc_on;
 static ULONG  g_te_uid;
 static UCHAR  g_ptk[16];
 static ULONG  g_pn_lo;                          /* CCMP packet number (low 32 bits; the high 16 stay 0)    */
-UCHAR g_mgmt24, g_promisc, g_phyre;
+UCHAR g_mgmt24, g_promisc, g_phyre, g_rxch, g_teoff;
 ULONG  g_mgmt_rate;                      /* rate_n_flags of management frames (lowest basic rate)   */
 static UCHAR  g_basic_cck, g_basic_ofdm;        /* basic-rate bitmaps: CCK 1,2,5.5,11; OFDM 6..54           */
 static UCHAR  g_ap_rates_cck, g_ap_rates_ofdm;  /* every rate the AP supports                               */
@@ -597,6 +597,7 @@ static int allow_mcast(void)
 int hw_join_prepare(net_t *n)
 {
    UCHAR hi = (UCHAR)(n->ch > 14);
+   UCHAR rcn = (UCHAR)(g_rxch ? g_rxch : 1);
 
    if (!g_hw_ready)
       return -1;
@@ -604,13 +605,13 @@ int hw_join_prepare(net_t *n)
       return iwl6_join_prepare(n);
    scan_rates((UCHAR FAR *)n->ie + 12, (USHORT)(n->ielen > 12 ? n->ielen - 12 : 0), hi);
    if (g_phyre == 1 && !IWL_IS_GEN2(g_cfg->family)) {      /* PHYRE = 1 diagnostic: recreate the PHY context instead of modifying it */
-      iwl_send_phy_ctxt((USHORT)FW_CTXT_ACTION_REMOVE, n->ch, 1, 1, 0, 0);
-      if (iwl_send_phy_ctxt((USHORT)FW_CTXT_ACTION_ADD, n->ch, 1, 1, 0, 0))
+      iwl_send_phy_ctxt((USHORT)FW_CTXT_ACTION_REMOVE, n->ch, rcn, rcn, 0, 0);
+      if (iwl_send_phy_ctxt((USHORT)FW_CTXT_ACTION_ADD, n->ch, rcn, rcn, 0, 0))
          return -2;
    } else {
       if (g_phyre == 2 && !hi && !IWL_IS_GEN2(g_cfg->family))   /* PHYRE = 2 diagnostic: tune a 5 GHz channel first so the band changes */
          iwl_send_phy_ctxt((USHORT)FW_CTXT_ACTION_MODIFY, 36, 1, 1, 0, 0);
-      if (iwl_send_phy_ctxt((USHORT)((IWL_IS_GEN2(g_cfg->family) && !g_phy_on) ? FW_CTXT_ACTION_ADD : FW_CTXT_ACTION_MODIFY), n->ch, 1, 1, 0, 0))
+      if (iwl_send_phy_ctxt((USHORT)((IWL_IS_GEN2(g_cfg->family) && !g_phy_on) ? FW_CTXT_ACTION_ADD : FW_CTXT_ACTION_MODIFY), n->ch, rcn, rcn, 0, 0))
          return -2;
    }
    g_phy_on = 1;
@@ -627,7 +628,7 @@ int hw_join_prepare(net_t *n)
    if (IWL_IS_GEN2(g_cfg->family) && iwl22_dataq_create(STATION_ID))
       return -6;
    /* stay on the channel for association: up to about one second (Linux uses up to 1000 TU here) */
-   if (time_event(1, 1000, (USHORT)(g_jbcn / 2)) == 0)
+   if (!g_teoff && time_event(1, 1000, (USHORT)(g_jbcn / 2)) == 0)
       g_te_on = 1;
    return 0;
 }

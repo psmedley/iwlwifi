@@ -59,3 +59,7 @@
    ; firmware stops if it runs out of buffers during a burst, so more is safer).
    ; AX200BA = 0   (0: refuse block-ack requests; 2: do not answer them at all, a diagnostic)
    ; MQBUFS = 480
+
+; Diagnostics for the 7265 2.4 GHz join: RXCH = 2 (both receive chains in the PHY context), TEOFF = 1 (no session-protection time event)
+;   RXCH = 2
+;   TEOFF = 1

@@ -590,6 +590,18 @@ static void pi_line(char *l)
          g_probetest = (UCHAR)(*v == '1');
          return;
       }
+      if (eqn(k, (USHORT)(e - k), "rxch")) {
+         extern UCHAR g_rxch;
+         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
+         g_rxch = (UCHAR)(*v - '0');
+         return;
+      }
+      if (eqn(k, (USHORT)(e - k), "teoff")) {
+         extern UCHAR g_teoff;
+         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
+         g_teoff = (UCHAR)(*v == '1');
+         return;
+      }
       if (eqn(k, (USHORT)(e - k), "phyre")) {
          extern UCHAR g_phyre;
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
