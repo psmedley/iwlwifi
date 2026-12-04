@@ -587,7 +587,7 @@ static void pi_line(char *l)
       }
       if (eqn(k, (USHORT)(e - k), "probetest")) {
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
-         g_probetest = (UCHAR)(*v == '1');
+         g_probetest = (UCHAR)(*v - '0');
          return;
       }
       if (eqn(k, (USHORT)(e - k), "scancck")) {

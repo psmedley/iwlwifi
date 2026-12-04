@@ -1183,7 +1183,18 @@ int sta_join(UCHAR FAR *want_bssid, USHORT any)
    if (hw_join_prepare(n)) { g_jfail = 9; abort_join(); return -1; }
    g_prepared = 1;
 
-   if (g_probetest) {
+   if (g_probetest == 2) {                                /* PROBETEST = 2 diagnostic: three authentications to an address nobody has: are they reported as acknowledged? */
+      static USHORT never2;
+      UCHAR k2;
+
+      g_target[5] ^= 0xFF;
+      for (k2 = 0; k2 < 3; k2++) {
+         tx_auth();
+         never2 = 0;
+         hw_wait(&never2, 100);
+      }
+      g_target[5] ^= 0xFF;
+   } else if (g_probetest) {
       static USHORT never;
 
       never = 0;
