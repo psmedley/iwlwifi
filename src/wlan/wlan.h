@@ -84,7 +84,7 @@ extern USHORT g_ba_started, g_ba_refused, g_ba_stopped, g_ba_rel, g_ba_old, g_ba
 void   sta_rx_tick(void);                       /* the service path calls this after every run                 */
 extern USHORT g_rx_8023, g_tx_8023;             /* IEEE 802.3 (LLC, no SNAP) frames: NetBEUI and the like       */
 extern UCHAR  g_jcap[8][20];
-extern USHORT g_jcap_n, g_jcap_bcn, g_jcap_all, g_jcap_ctl, g_jcap_tous, g_prsp24, g_prsp5, g_pjoin;
+extern USHORT g_joff, g_juni, g_jcap_n, g_jcap_bcn, g_jcap_all, g_jcap_ctl, g_jcap_tous, g_prsp24, g_prsp5, g_pjoin;
 extern UCHAR g_probetest;
 extern USHORT g_rx_mgmt[16];                     /* management frames from the AP being joined, by subtype */
 extern USHORT g_rx_eapol, g_rx_ndis, g_rx_nobuf, g_rx_data, g_rx_drop[8], g_tx_data, g_tx_busy;

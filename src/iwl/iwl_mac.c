@@ -25,6 +25,7 @@ static int two_streams(void);
 UCHAR g_phy_on;                                 /* AX200: the PHY context exists (removed again when the link ends, as iwx does) */
 static USHORT g_mac_on, g_bind_on, g_sta_on, g_te_on, g_assoc_on;
 static ULONG  g_te_uid;
+ULONG g_telog[8][3], g_telog_n, g_te_add_ms;       /* time event notifications: ms since the add, action, status */
 static UCHAR  g_ptk[16];
 static ULONG  g_pn_lo;                          /* CCMP packet number (low 32 bits; the high 16 stay 0)    */
 UCHAR g_mgmt24, g_promisc, g_phyre, g_rxch, g_teoff;
@@ -320,6 +321,7 @@ static int time_event(USHORT add, USHORT duration, USHORT max_delay)
       c.action = FW_CTXT_ACTION_REMOVE;
       c.id = g_te_uid;
    }
+   if (add) { g_telog_n = 0; g_te_add_ms = dd_ms(); }
    rc = iwl_cmd(CMD_TIME_EVENT, (UCHAR FAR *)&c, sizeof(c), (UCHAR FAR *)0, 0, CMDF_WANT_RESP);
    if (rc)
       return rc;
@@ -334,6 +336,12 @@ void iwl_te_notif(UCHAR FAR *p, USHORT len)
 {
    if (len < sizeof(time_event_notif_t))
       return;
+   if (g_telog_n < 8) {
+      g_telog[g_telog_n][0] = dd_ms() - g_te_add_ms;
+      g_telog[g_telog_n][1] = get32(p + 16);
+      g_telog[g_telog_n][2] = get32(p + 20);
+      g_telog_n++;
+   }
    if (get32(p + 8) == g_te_uid && (get32(p + 16) & TE_V2_NOTIF_HOST_EVENT_END))
       g_te_on = 0;
 }
