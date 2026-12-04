@@ -476,11 +476,15 @@ void rm_irq_register(UCHAR level, UCHAR shared)
    }
 }
 
-/* The PSD is cdecl but does not preserve ebx/esi/edi, so the compiler must assume they are trashed across the call */
+/* The PSD is cdecl but does not preserve ebx/esi/edi (and its stack handling is not trusted): save every register and the stack pointer
+ * in globals around the call and restore them after it. Serialised by KernSerialize16BitDD / single bring-up thread. */
+ULONG g_psd_esp, g_psd_ret, g_msi_cnt, g_psd_req[2];
+USHORT g_msi_addr[4];
+UCHAR g_msi_v;
 extern int psd_call3(ULONG fn, void *a, void *b, void *c);
-#pragma aux psd_call3 = "push ecx" "push ebx" "push edx" "call eax" "add esp,12" parm [eax] [edx] [ebx] [ecx] value [eax] modify [eax ebx ecx edx esi edi];
+#pragma aux psd_call3 = "pushad" "mov g_psd_esp,esp" "push ecx" "push ebx" "push edx" "call eax" "mov esp,g_psd_esp" "mov g_psd_ret,eax" "popad" "mov eax,g_psd_ret" parm [eax] [edx] [ebx] [ecx] value [eax] modify [eax ebx ecx edx esi edi];
 extern int psd_call1(ULONG fn, void *a);
-#pragma aux psd_call1 = "push edx" "call eax" "add esp,4" parm [eax] [edx] value [eax] modify [eax ebx ecx edx esi edi];
+#pragma aux psd_call1 = "pushad" "mov g_psd_esp,esp" "push edx" "call eax" "mov esp,g_psd_esp" "mov g_psd_ret,eax" "popad" "mov eax,g_psd_ret" parm [eax] [edx] value [eax] modify [eax ebx ecx edx esi edi];
 static UCHAR g_psd_ver[0x24];
 
 void msi_init(void)
@@ -490,11 +494,10 @@ void msi_init(void)
 
 static int msi_alloc(UCHAR *irq)
 {
-   ULONG  tbl, cnt = 1, req[2];
-   USHORT addr[4];
-   UCHAR  v = 0;
+   ULONG  tbl;
    int    rc;
 
+   g_msi_cnt = 1; g_msi_v = 0;
    g_msi_stage = 1;
    if (g_psd_attach_rc)
       return -1;
@@ -505,21 +508,21 @@ static int msi_alloc(UCHAR *irq)
       g_msi_stage = 2;
       if (!tbl || *(ULONG *)tbl != 0x8CUL)
          return -2;
-      req[0] = 0x8DUL;
-      req[1] = (ULONG)(void *)g_psd_ver;
-      psd_call1(*(ULONG *)(tbl + 0x84), req);
+      g_psd_req[0] = 0x8DUL;
+      g_psd_req[1] = (ULONG)(void *)g_psd_ver;
+      psd_call1(*(ULONG *)(tbl + 0x84), g_psd_req);
       g_psd_tbl = tbl;
    }
    g_msi_stage = 3;
-   addr[0] = 0;
-   addr[1] = (USHORT)(g_pci_bdf >> 8);
-   addr[2] = (USHORT)((g_pci_bdf >> 3) & 0x1F);
-   addr[3] = (USHORT)(g_pci_bdf & 7);
-   rc = psd_call3(*(ULONG *)(g_psd_tbl + 4), addr, &cnt, &v);
+   g_msi_addr[0] = 0;
+   g_msi_addr[1] = (USHORT)(g_pci_bdf >> 8);
+   g_msi_addr[2] = (USHORT)((g_pci_bdf >> 3) & 0x1F);
+   g_msi_addr[3] = (USHORT)(g_pci_bdf & 7);
+   rc = psd_call3(*(ULONG *)(g_psd_tbl + 4), g_msi_addr, &g_msi_cnt, &g_msi_v);
    g_msi_rc = rc;
-   if (rc || !v)
+   if (rc || !g_msi_v)
       return -3;
-   *irq = v;
+   *irq = g_msi_v;
    g_msi_stage = 4;
    return 0;
 }
