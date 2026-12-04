@@ -27,7 +27,7 @@ static USHORT g_mac_on, g_bind_on, g_sta_on, g_te_on, g_assoc_on;
 static ULONG  g_te_uid;
 static UCHAR  g_ptk[16];
 static ULONG  g_pn_lo;                          /* CCMP packet number (low 32 bits; the high 16 stay 0)    */
-UCHAR g_mgmt24;
+UCHAR g_mgmt24, g_promisc;
 ULONG  g_mgmt_rate;                      /* rate_n_flags of management frames (lowest basic rate)   */
 static UCHAR  g_basic_cck, g_basic_ofdm;        /* basic-rate bitmaps: CCK 1,2,5.5,11; OFDM 6..54           */
 static UCHAR  g_ap_rates_cck, g_ap_rates_ofdm;  /* every rate the AP supports                               */
@@ -164,6 +164,8 @@ static int mac_ctxt(ULONG action, USHORT assoc)
    if (g_jht)
       c.qos_flags |= MAC_QOS_FLG_TGN;
    c.filter_flags = MAC_FILTER_ACCEPT_GRP;
+   if (g_promisc)
+      c.filter_flags |= 0x03UL;                     /* PROMISC=1 diagnostic: IN_PROMISC | IN_CONTROL_AND_MGMT */
    {
       ULONG dp = g_jdtim ? (ULONG)g_jdtim : 1UL, bi = g_jbcn ? (ULONG)g_jbcn : 100UL;   /* the intervals are needed before association too (firmware 77 divides by them for session protection) */
       ULONG di0 = (ULONG)rt_imul16((int)bi, (int)dp);

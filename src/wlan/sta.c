@@ -903,7 +903,7 @@ void sta_rx_frame(UCHAR FAR *f, USHORT len, UCHAR chan, short rssi, USHORT rxfla
       g_jcap_all++;
       if (len >= 16 && (f[0] == 0x80 || f[0] == 0x50))
          g_jcap_bcn++;
-      else if (len >= 16) {
+      else if (len >= 16 && (mac_eq(f + 4, (UCHAR FAR *)g_mymac) || mac_eq(f + 10, (UCHAR FAR *)g_target) || !(f[4] & 1))) {   /* frames to us or from the AP (not group data) */
          UCHAR FAR *c = (UCHAR FAR *)g_jcap[g_jcap_n & 7];
 
          c[0] = f[0]; c[1] = f[1]; c[2] = chan; c[3] = (UCHAR)rssi;
