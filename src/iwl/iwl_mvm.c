@@ -203,11 +203,15 @@ static int add_aux_sta(void)
    return rc;
 }
 
+UCHAR g_btmode = 3;                                    /* PROTOCOL.INI BTCOEX = n: 0 disable, 1 NW, 2 BT, 3 WIFI (default), 4 do not send the command (diagnostic) */
+
 static int send_bt_init(void)
 {
    static bt_coex_cmd_t c;
 
-   c.mode = BT_COEX_WIFI;
+   if (g_btmode == 4)
+      return 0;
+   c.mode = (ULONG)g_btmode;
    c.enabled_modules = IWL_IS_GEN2(g_cfg->family) ? 0UL : BT_COEX_HIGH_BAND_RET;   /* iwx enables no module on the 22000/AX210 families */
    return iwl_cmd1(CMD_BT_CONFIG, (UCHAR FAR *)&c, sizeof(c));
 }
@@ -926,7 +930,7 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
    rs_status(ps, ph, nl);
    txa_status(ps, ph, nl);
    ps("ASYNC ok="); ph(g_async_ok, 4); ps(" fail="); ph(g_async_fail, 4); nl();
-   { extern UCHAR g_mgmt24; extern ULONG g_mgmt_rate; ps("MGMT24="); ph(g_mgmt24, 1); ps(" mgmtrate="); ph(g_mgmt_rate, 8); nl(); }
+   { ps("BTCOEX="); ph(g_btmode, 1); ps(" "); } { extern UCHAR g_mgmt24; extern ULONG g_mgmt_rate; ps("MGMT24="); ph(g_mgmt24, 1); ps(" mgmtrate="); ph(g_mgmt_rate, 8); nl(); }
    ps("TXST last="); ph(g_tx_last_st, 4); ps(" retries="); ph(g_tx_last_fail, 2); ps(" rate="); ph(g_tx_last_rate, 8);
    ps(" hist(ok,direct,fail,other)="); for (i = 0; i < 4; i++) { ph(g_tx_st_hist[i], 4); ps(i < 3 ? "," : ""); } nl();
 }
