@@ -14,9 +14,9 @@
 USHORT g_pci_bdf = 0xFFFF;
 USHORT g_pci_ven, g_pci_dev, g_pci_subven, g_pci_subdev;
 UCHAR  g_pci_rev, g_pci_irq, g_pci_pin, g_irq_force;
-UCHAR  g_msi, g_msi_irq, g_nomsi, g_norm, g_msitest;                      /* MSI vector obtained from ACPI.PSD; PROTOCOL.INI MSI = 0 turns it off */
+UCHAR  g_msi, g_msi_irq, g_nomsi, g_norm;                      /* MSI vector obtained from ACPI.PSD; PROTOCOL.INI MSI = 0 turns it off */
 USHORT g_psd_attach_rc = 0xFFFF, g_msi_stage;
-USHORT g_msi_sirq = 0xEEEE, g_irq_calls, g_msi_ar = 0xEEEE, g_irq_ret = 0xEEEE;
+USHORT g_msi_sirq = 0xEEEE, g_irq_calls, g_msi_ar = 0xEEEE;
 long   g_msi_rc = -99;
 ULONG  g_psd_tbl;
 ULONG  g_bar0;
@@ -546,10 +546,7 @@ int irq_hook(void)
          mv = g_msi_irq;
       g_msi_ar = (USHORT)ar;
       g_msi_irq = mv;
-      if (ar == 0 && g_msitest) {                      /* MSI=2: allocate only, stay on the legacy path */
-         g_msi_stage = 6;
-         g_nomsi = 1;
-      } else if (ar == 0) {
+      if (ar == 0) {
          g_msi_stage = 7;
          KernSerialize16BitDD();
          rc = dd_dh_setirq(dd_irq_offset(), mv, 0);

@@ -20,7 +20,7 @@ its assembler (WASM); no IBM DDK is needed.
 > | Intel Wireless-AC 9560 (CNVi) | `8086:A370`, subsystem `4030` | `iwlwifi-9000-pu-b0-jf-b0-46.ucode` | working | **15.4 MB/s down, 14.4 MB/s up** (5 GHz, 80 MHz VHT) |
 > | Intel Wi-Fi 6 AX200 / Killer AX1650 | `8086:2723` | `iwlwifi-cc-a0-77.ucode` (or `-50`) | working, experimental (scan, join, WPA2-PSK, DHCP, ping, downloads); firmware 77 recommended | 9.5 MB/s down (5 GHz VHT80, 2 streams, receive block ack), 300 MB without a reconnect; see docs/TESTING.md |
 > | Intel Wireless-N/AC 7260 | `8086:08B1`, `08B2` | `iwlwifi-7260-17.ucode` | written (the 7265 code path plus the interrupt coalescing work-around), not yet tried on hardware | - |
-> | Intel Wireless 7265 / 3165 | `8086:095A`, `095B`, `3165`, `3166` | `iwlwifi-7265D-29.ucode` (D step), `iwlwifi-7265-17.ucode` | written, not yet tried on hardware | - |
+> | Intel Wireless 7265 / 3165 | `8086:095A`, `095B`, `3165`, `3166` | `iwlwifi-7265D-29.ucode` (D step), `iwlwifi-7265-17.ucode` | working (ThinkPad X250, 5 GHz VHT80, 2 streams, WPA2-PSK); needs `NETADDRESS` in PROTOCOL.INI; uses an ACPI.PSD message-signalled interrupt (MSI) | 12.2 MB/s down, 10.2 MB/s up, 0 ms ping |
 >
 > The AX201 / AX210 / AX211 families need a further transport generation (see [docs/NEXT.md](docs/NEXT.md)); they are not
 > supported yet. The per-run history is in [docs/TESTING.md](docs/TESTING.md). A COM1 cable helps but is not required:
@@ -45,7 +45,11 @@ its assembler (WASM); no IBM DDK is needed.
 Also in: HT40 and 80 MHz (VHT) channels, receive and transmit aggregation (A-MPDU), host rate adaptation, optional power
 save (`POWERSAVE = 1`). Not done (see [docs/NEXT.md](docs/NEXT.md)): WPA3 / TKIP / WEP, roaming, 802.11ax, the
 22000 family and newer, the firmware's own receive reordering on the 9000 family. All options (`MAXWIDTH`, `STREAMS`,
-`AMPDU`, `AGGTX`, `RATEADAPT`, `POWERSAVE`, `CHANNEL`, `NETADDRESS`) are described in `install\PROTOCOL.INI.example`.
+`AMPDU`, `AGGTX`, `RATEADAPT`, `POWERSAVE`, `CHANNEL`, `NETADDRESS`, `MSI`, `RM`) are described in `install\PROTOCOL.INI.example`.
+
+Interrupts: where ACPI.PSD offers one (as the OS/2 AHCI and NVMe drivers use), the driver asks it for a message-signalled
+interrupt vector and hooks that; otherwise it uses the PCI interrupt line, with a timer poll as a safety net. The driver also
+registers with the Resource Manager (visible in `rmview`). `MSI = 0` and `RM = 0` in PROTOCOL.INI turn these off.
 
 ## Install (for testing)
 
