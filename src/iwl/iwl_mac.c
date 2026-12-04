@@ -1111,6 +1111,7 @@ int hw_data_tx(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT
 
 /* AX200: a compressed block-ack notification (COMPRESSED_BA_RES v4): the ring indices of our queue up to which the A-MPDU frames are done. */
 UCHAR g_ba_dump[48], g_txr_dump[48];
+USHORT g_txrlog[16][4], g_txrlog_n;                /* non-GEN2: per TX response: status, failure_frame/rts, media time, the word before the status */
 
 void iwl22_ba_notif(UCHAR FAR *p, USHORT len)
 {
@@ -1174,6 +1175,15 @@ void iwl_tx_done(UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
       return;
    }
    fmemcpy((UCHAR FAR *)g_txr_dump, p, len < 48 ? len : 48);   /* the whole TX response of the last frame (non-GEN2 path too) */
+   {
+      USHORT *e = g_txrlog[g_txrlog_n & 15];
+
+      e[0] = get16(p + stoff);
+      e[1] = (USHORT)((p[3] << 8) | p[2]);
+      e[2] = get16(p + 8);
+      e[3] = get16(p + stoff - 2);
+      g_txrlog_n++;
+   }
    if (p[2] == 0)
       rs_resp(p[3]);                               /* failure_rts == 0: data statistics for the rate ladder   */
    if (p[0] > 1 && iwl_txq_present(QI_AGG) && qid == iwl_txq_qid(QI_AGG)) {
