@@ -99,12 +99,12 @@ static void scan_rates(UCHAR FAR *ie, USHORT len, UCHAR hi)
    if (!hi && g_basic_cck) {
       for (k = 0; k < 4 && !(g_basic_cck & (1 << k)); k++) ;
       g_mgmt_rate = rate_code((g_mgmt24 & 1) ? 4 : k);      /* MGMT24 = 1: OFDM 6M instead of CCK (diagnostic)              */
-      if (g_mgmt24 & 2)
-         g_mgmt_rate = (g_mgmt_rate & ~RATE_MCS_ANT_A_MSK) | RATE_MCS_ANT_B_MSK;   /* MGMT24 = 2: antenna B */
    } else {
       for (k = 0; k < 8 && !(g_basic_ofdm & (1 << k)); k++) ;
       g_mgmt_rate = rate_code(k < 8 ? 4 + k : 4);
    }
+   if (!hi && (g_mgmt24 & 2))
+      g_mgmt_rate = (g_mgmt_rate & ~RATE_MCS_ANT_A_MSK) | RATE_MCS_ANT_B_MSK;   /* MGMT24 = 2: antenna B */
 }
 
 /* iwm_ack_rates: the basic rates plus the mandatory rates below the lowest basic one */

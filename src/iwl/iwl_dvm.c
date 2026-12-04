@@ -795,6 +795,8 @@ static int dvm_scan_band(USHORT is_5g)
 
       if (is_5g ? (c <= 14) : (c > 14))
          continue;
+      if (g_forcech && c != g_forcech)
+         continue;
       if ((USHORT)((UCHAR *)(ch + 1) - g_dvm_scanbuf) > sizeof(g_dvm_scanbuf))
          break;
       ch->chan = c;

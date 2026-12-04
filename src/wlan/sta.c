@@ -1201,10 +1201,10 @@ int sta_join(UCHAR FAR *want_bssid, USHORT any)
       tx_probe(n);
       hw_wait(&never, 200);
    }
-   for (att = 1; att <= 3; att++) {                       /* open-system authentication                        */
+   for (att = 1; att <= 6; att++) {                       /* open-system authentication (6 x 150 ms fits inside the 1000 TU time event and outlasts AP band-steering drops) */
       g_auth_rx = 0;
       if (tx_auth()) { g_jfail = 10; abort_join(); return -1; }
-      if (!hw_wait(&g_auth_rx, 400))
+      if (!hw_wait(&g_auth_rx, 150))
          break;
    }
    if (!g_auth_rx)               { g_jfail = 2; abort_join(); return -1; }   /* no reply                            */

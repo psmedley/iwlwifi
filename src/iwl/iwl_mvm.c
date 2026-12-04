@@ -212,7 +212,7 @@ static int send_bt_init(void)
    if (g_btmode == 4)
       return 0;
    c.mode = (ULONG)g_btmode;
-   c.enabled_modules = IWL_IS_GEN2(g_cfg->family) ? 0UL : BT_COEX_HIGH_BAND_RET;   /* iwx enables no module on the 22000/AX210 families */
+   c.enabled_modules = (IWL_IS_GEN2(g_cfg->family) || g_btmode == 0) ? 0UL : BT_COEX_HIGH_BAND_RET;   /* iwx enables no module on 22000/AX210; Linux sends 0 with BT_COEX_DISABLE */
    return iwl_cmd1(CMD_BT_CONFIG, (UCHAR FAR *)&c, sizeof(c));
 }
 
