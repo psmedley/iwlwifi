@@ -596,6 +596,14 @@ static void pi_line(char *l)
          g_scancck = (UCHAR)(*v == '1');
          return;
       }
+      if (eqn(k, (USHORT)(e - k), "addbawin")) {
+         extern UCHAR g_addbawin;
+         USHORT w = 0;
+         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
+         for (; *v >= '0' && *v <= '9'; v++) w = (USHORT)(w * 10 + (*v - '0'));
+         g_addbawin = (UCHAR)(w > 64 ? 64 : w);
+         return;
+      }
       if (eqn(k, (USHORT)(e - k), "rxch")) {
          extern UCHAR g_rxch;
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;

@@ -65,3 +65,4 @@
 ;   TEOFF = 1
 ;   SCANCCK = 1      (7000 family diagnostic: the scan's 2.4 GHz probe requests go out at CCK 1 Mbit/s)
 ;   PROBETEST = 2    (diagnostic: three authentications to a non-existent address before the join; are they reported as acknowledged?)
+;   ADDBAWIN = 16     (AX200 / HT: buffer size offered in our transmit block-ack request, default 64)

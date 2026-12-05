@@ -549,6 +549,9 @@ static void ba_addba_request(UCHAR FAR *f, USHORT len)
 #define ATX_WAIT   1                                    /* request sent, waiting for the response               */
 #define ATX_ON     2
 UCHAR  g_aggtx = 1;
+UCHAR  g_addbawin = 64;                                 /* PROTOCOL.INI ADDBAWIN: buffer size offered in our ADDBA request */
+UCHAR  g_actlog[8][4];                                  /* the last action frames from the AP: category, action, token/first body byte, length */
+USHORT g_actlog_n;
 UCHAR  g_powersave;                                      /* PROTOCOL.INI POWERSAVE = 1                           */
 UCHAR  g_ax_gtk = 2;
 UCHAR  g_ax_ba = 1;
@@ -596,7 +599,7 @@ static void tx_addba_req(void)
    if (!g_atx_tok)
       g_atx_tok = 1;
    f[26] = g_atx_tok;
-   put16((UCHAR FAR *)f + 27, (USHORT)(0x0002 | (0 << 2) | (64 << 6)));   /* immediate BA, TID 0, 64 buffers   */
+   put16((UCHAR FAR *)f + 27, (USHORT)(0x0002 | (0 << 2) | ((USHORT)(g_addbawin ? g_addbawin : 64) << 6)));   /* immediate BA, TID 0, 64 buffers   */
    put16((UCHAR FAR *)f + 31, (USHORT)(hw_qos_sn() << 4));                /* starting sequence number          */
    fmemcpy((UCHAR FAR *)g_addba_dump, (UCHAR FAR *)f, 33);
    if (hw_mgmt_tx((UCHAR FAR *)f, 33)) {                /* no free slot (the data queue is saturated during an upload): try again at the next tick */
@@ -785,6 +788,8 @@ static void sta_mgmt_rx(UCHAR FAR *f, USHORT len)
          g_ap_dropped = 1;
       }
    } else if (fc0 == 0xD0 && len >= 26 && g_joined) {    /* action                                            */
+      g_actlog[g_actlog_n & 7][0] = f[24]; g_actlog[g_actlog_n & 7][1] = f[25]; g_actlog[g_actlog_n & 7][2] = f[26]; g_actlog[g_actlog_n & 7][3] = (UCHAR)len;
+      g_actlog_n++;
       if (f[24] == 3 && f[25] == 0)                      /* block ack: ADDBA request                          */
          ba_addba_request(f, len);
       else if (f[24] == 3 && f[25] == 2)                 /* block ack: DELBA                                  */
