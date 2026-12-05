@@ -540,3 +540,8 @@ Next steps: (1) a test with this build on a simple AP (phone hotspot, 5 GHz) to 
 Receive aggregation `sessions=0002 refused=0000`; transmit aggregation became ACTIVE on its own (`addba=0001 accepted=0001`, `TXAGG win=40`). Download 14.9 MB/s, upload about 10 MB/s over SMB
 (the 16-bit build had 15.4 / 14.4; no A/B test was done since the 16-bit driver is retired). The 16-bit driver was merged away: `main` is now the mixed 16/32-bit driver,
 the `bin/old-f27925b` pre-firmware-77 test build was removed.
+
+**Intel Wireless-AC 7265 (`8086:095B`, subsystem `8086:5210`, rev 59, ThinkPad X250), firmware `iwlwifi-7265D-29.ucode` (`29.9ef079ed.0`), ACPI.PSD MSI (`IRQ=38`):** tested and working on both bands.
+- **5 GHz (VHT80, 2 streams, WPA2-PSK):** **12.2 MB/s down, 10.2 MB/s up**, 0 ms ping; needs `NETADDRESS` in `PROTOCOL.INI`.
+- **2.4 GHz (channel 6, HT20, 2 streams, WPA2-PSK, build `bcf60ab`):** **6 MB/s down, 3.5 MB/s up**, `JFAIL=00`, `FWERR/HWERR/REPLYERR/CRC` all 0; receive aggregation active (`sessions=2`, `refused=0`), transmit aggregation active (`TXAGG state=ACTIVE`, `queued=0`), host rate adaptation running.
+- **Band steering finding:** 2.4 GHz joins initially timed out (`JFAIL=02`) against TP-Link Omada APs with Band Steering enabled — the AP hardware-ACKed every Authentication frame while silently withholding Authentication replies, and re-scans still probed 5 GHz even with `CHANNEL=6`. Disabling Band Steering fixed it immediately; commit `bcf60ab` also honours `CHANNEL=` in LMAC/UMAC/DVM scans (so `prsp5=0`), extends open-system Auth retries to 6 × 150 ms inside the session-protection time event, and fixes the `BTCOEX=0` and `MGMT24` diagnostics.

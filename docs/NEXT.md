@@ -15,7 +15,7 @@ In order of usefulness once the driver associates on hardware:
 4. **QoS data frames** and the AP's WMM parameters in the MAC context (EDCA per access category).
 5. **ICT interrupt table** (fewer register reads per interrupt) and MSI, once the plain interrupt works.
 6. **Power save** (POWER_TABLE / MAC_PM_POWER_TABLE with power save enabled) for laptops.
-7. **7000 and 9000 families** (docs/ADDING-A-DEVICE.md).
+7. **7000 and 9000 families** (done for 7265 and 9560; 7260 / 3165 / 3160 / 3168 still untested; see docs/ADDING-A-DEVICE.md).
 8. **Firmware error dump**: read the error event table (`ERRTBL=`) through `HBUS_TARG_MEM_*` into the status text
    after a `SW_ERR`, as iwm_nic_error does.
 

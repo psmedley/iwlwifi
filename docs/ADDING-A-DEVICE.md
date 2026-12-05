@@ -22,20 +22,19 @@ Add a line to `g_devs[]` in `iwl/iwl_cfg.c`:
 
 ## 7000 family (7260, 3160, 7265, 3165, 3168)
 
-**7265 / 3165 (`095A`, `095B`, `3165`, `3166`): written, awaiting hardware results** (firmware load without secure sections,
-the 7000 NVM layout, the LMAC scan). The 7260 (`08B1`, `08B2`) is switched on too (experimental, firmware `iwlwifi-7260-17.ucode`, with the interrupt
-coalescing work-around); the 3160 and 3168 are still `supported = 0` (the code below applies to them too, but they have not been tried). The original list of what a 7000 part needs (all in iwm, `sc_device_family == IWM_DEVICE_FAMILY_7000`):
+**7265 (`095A`, `095B`): tested and working** on both 5 GHz VHT80 and 2.4 GHz HT20 with `iwlwifi-7265D-29.ucode`
+(ThinkPad X250, `8086:095B` subsystem `5210`, rev `59`; firmware load without secure sections, the 7000 NVM layout, the LMAC scan, RX/TX aggregation, WPA2-PSK, MSI). The 3165 (`3165`, `3166`) shares this path and the 7260 (`08B1`, `08B2`) is switched on too (experimental, firmware `iwlwifi-7260-17.ucode`, with the interrupt
+coalescing work-around), neither tried on hardware yet; the 3160 and 3168 are still `supported = 0` (the code below applies to them too, but they have not been tried). What the 7000 path implements (from iwm, `sc_device_family == IWM_DEVICE_FAMILY_7000`):
 
 1. **Firmware download** without the secure CPU1/CPU2 protocol: `iwm_load_firmware_7000` (each section with
-   `iwm_firmware_load_sect`, then `CSR_RESET = 0` to start the CPU). `iwl_load_ucode()` returns -2 for it now.
+   `iwm_firmware_load_sect`, then `CSR_RESET = 0` to start the CPU; implemented in `iwl_load_ucode()`).
 2. **NVM layout** (`IWL_NVM` / `IWL_NVM_SDP`): MAC in the HW section (byte-swapped words), SKU/radio in the SW
-   section, channels at `IWM_NVM_CHANNELS` of SW (or the SDP regulatory section for the 3168). `iwl_nvm_init()`
-   returns -1 for it now.
+   section, channels at `IWM_NVM_CHANNELS` of SW (or the SDP regulatory section for the 3168; implemented in `iwl_nvm_init()`).
 3. **APM**: the 7000 parts of `apm_init`, `stop_device` and `nic_config` are already written (APMG clocks, L1-active,
    early power-off work-around), as is `host_int_oper` (interrupt coalescing work-around of the 7260/3160) in `rx_init`.
 4. Bluetooth coexistence is sent to the INIT firmware too (done: `send_bt_init` for family < 8000).
 5. Firmware without DQA (`-17` images): the legacy queue numbers are already handled (`g_cmdq` 9, aux 15, data 0-3).
-6. Older firmware may lack the UMAC scan: the LMAC scan (`iwm_lmac_scan`) would have to be ported.
+6. Older firmware without UMAC scan: the LMAC scan (`SCAN_OFFLOAD_REQUEST`) is implemented in `hw_scan_lmac()`.
 
 ## 9000 family (9260, 9461, 9462, 9560)
 

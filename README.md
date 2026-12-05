@@ -1,6 +1,6 @@
 # iwlwifi for OS/2 and ArcaOS
 
-A native driver for **Intel Wireless-AC 8260 and 9560** WiFi adapters (and, experimentally, other family members) for OS/2 and ArcaOS, structured so that the other members of Linux's **iwlwifi** family can be added. It
+A native driver for **Intel Wireless-AC 7265, 8260 and 9560** WiFi adapters (and, experimentally, other family members) for OS/2 and ArcaOS, structured so that the other members of Linux's **iwlwifi** family can be added. It
 has the same shape as the [QCA6174 driver](https://github.com/psmedley/qca6174) and the OS2World RTL drivers:
 
 * a **GenMAC-compatible device** (`\DEV\WRND32$`, DosDevIOCtl category 99h OID GET/SET), so the ArcaOS
@@ -20,7 +20,7 @@ its assembler (WASM); no IBM DDK is needed.
 > | Intel Wireless-AC 9560 (CNVi) | `8086:A370`, subsystem `4030` | `iwlwifi-9000-pu-b0-jf-b0-46.ucode` | working | **15.4 MB/s down, 14.4 MB/s up** (5 GHz, 80 MHz VHT) |
 > | Intel Wi-Fi 6 AX200 / Killer AX1650 | `8086:2723` | `iwlwifi-cc-a0-77.ucode` (or `-50`) | working, experimental (scan, join, WPA2-PSK, DHCP, ping, downloads); firmware 77 recommended | 9.5 MB/s down (5 GHz VHT80, 2 streams, receive block ack), 300 MB without a reconnect; see docs/TESTING.md |
 > | Intel Wireless-N/AC 7260 | `8086:08B1`, `08B2` | `iwlwifi-7260-17.ucode` | written (the 7265 code path plus the interrupt coalescing work-around), not yet tried on hardware | - |
-> | Intel Wireless 7265 / 3165 | `8086:095A`, `095B`, `3165`, `3166` | `iwlwifi-7265D-29.ucode` (D step), `iwlwifi-7265-17.ucode` | working (ThinkPad X250, 5 GHz VHT80, 2 streams, WPA2-PSK); needs `NETADDRESS` in PROTOCOL.INI; uses an ACPI.PSD message-signalled interrupt (MSI) | 12.2 MB/s down, 10.2 MB/s up, 0 ms ping |
+> | Intel Wireless 7265 / 3165 | `8086:095A`, `095B`, `3165`, `3166` | `iwlwifi-7265D-29.ucode` (D step), `iwlwifi-7265-17.ucode` | working on 7265 (ThinkPad X250 `095B`, 5 GHz VHT80 and 2.4 GHz HT20, 2 streams, RX/TX aggregation, WPA2-PSK; 3165 not yet tried); needs `NETADDRESS` in PROTOCOL.INI; uses an ACPI.PSD message-signalled interrupt (MSI) | 5 GHz: 12.2 MB/s down, 10.2 MB/s up, 0 ms ping; 2.4 GHz: 6 MB/s down, 3.5 MB/s up |
 >
 > The AX201 / AX210 / AX211 families need a further transport generation (see [docs/NEXT.md](docs/NEXT.md)); they are not
 > supported yet. The per-run history is in [docs/TESTING.md](docs/TESTING.md). A COM1 cable helps but is not required:
