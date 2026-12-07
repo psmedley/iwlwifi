@@ -15,10 +15,20 @@
 #include "drv.h"
 #include "ndis.h"
 
+/* Compile-time guard: INIT16_SHARED in os2dd.h MUST stay byte-for-byte identical to startup16.asm */
+typedef char chk_init16_shared[(sizeof(INIT16_SHARED) == 5914) ? 1 : -1];
+
 INIT16_SHARED *g_init16;
 USHORT         g_data16_sel;
 ULONG          g_cs32_start, g_cs32_len;
 ULONG          g_ds32_start, g_ds32_len;
+
+USHORT g_opt_f = 3;                             /* default /F3: boot-time firmware + CMD_INITCOMPLETE bring-up */
+USHORT g_boot_fw_open_rc, g_boot_fw_err;
+USHORT g_boot_pnvm_open_rc, g_boot_pnvm_err;
+USHORT g_boot_up_rc;
+USHORT g_boot_defer_irq, g_irq_deferred;
+UCHAR  g_boot_mac_set;
 
 static USHORT g_opt_v, g_opt_q, g_opt_w, g_opt_bad, g_opt_b, g_opt_stop;
 static KEEVMLock g_lock_code32, g_lock_data32;
@@ -123,10 +133,86 @@ static void parse_args(const char *p)
          else if (c == 'B') g_opt_b = 1;
          else if (c == 'S' && p[2] >= '1' && p[2] <= '9') g_opt_stop = (USHORT)(p[2] - '0');
          else if (c == 'A' && (p[2] & 0xDF) == 'A') ;
-         else               g_opt_bad = 1;
+         else if (c == 'F') {
+            if (p[2] >= '0' && p[2] <= '3')
+               g_opt_f = (USHORT)(p[2] - '0');
+            else if (!p[2] || p[2] == ' ' || p[2] == '\t' || p[2] == '/' || p[2] == '\r' || p[2] == '\n')
+               g_opt_f = 3;
+            else
+               g_opt_bad = 1;
+         } else if (c == 'N' && (p[2] & 0xDF) == 'O' && (p[3] & 0xDF) == 'F' && (p[4] & 0xDF) == 'W') {
+            g_opt_f = 0;
+         } else
+            g_opt_bad = 1;
       }
       p++;
    }
+}
+
+static void fill_fw_path(char *dst, char *dst_c, const char *fname)
+{
+   static const char dir[] = "\\IBMCOM\\MACS\\IWLWIFI\\";
+   USHORT i = 0, j = 0;
+
+   dst[0] = 0;
+   dst_c[0] = 0;
+   if (!fname || !fname[0])
+      return;
+   while (dir[j] && i < INIT16_PATH_SZ - 1)
+      dst[i++] = dir[j++];
+   j = 0;
+   while (fname[j] && i < INIT16_PATH_SZ - 1)
+      dst[i++] = fname[j++];
+   dst[i] = 0;
+
+   i = 0;
+   dst_c[i++] = 'C';
+   dst_c[i++] = ':';
+   j = 0;
+   while (dst[j] && i < INIT16_PATH_SZ - 1)
+      dst_c[i++] = dst[j++];
+   dst_c[i] = 0;
+}
+
+/* ---- Ring-0 firmware chunk feed (called from IWLHLP$ CMD_GENIOCTL func 2 -> FW_FEED32_) */
+void __cdecl boot_fw_feed(void)
+{
+   BLOB *b;
+   USHORT len;
+   int rc;
+
+   if (!g_init16)
+      return;
+   b = (g_init16->fw_kind == 2) ? &g_pnvmblob : &g_fwblob;
+   len = g_init16->fw_len;
+   if (len == 0xFFFFU) {
+      blob_reset(b);
+      g_init16->fw_rc = 0;
+      return;
+   }
+   if (len == 0) {
+      if (b->len > 0) {
+         b->done = 1;
+         g_init16->fw_rc = 0;
+      } else {
+         g_init16->fw_rc = 2;
+      }
+      return;
+   }
+   if (len > INIT16_FBUF_SZ) {
+      g_init16->fw_rc = 3;
+      return;
+   }
+   rc = blob_write_flat(b, g_init16->fw_buf, len);
+   g_init16->fw_rc = rc ? (USHORT)(-rc) : 0;
+}
+
+void boot_attach_irq(void)
+{
+   if (!g_irq_deferred || !g_hw_ready)
+      return;
+   g_irq_deferred = 0;
+   hw_attach_irq_deferred();
 }
 
 /* ---- Ring-0 INIT phase 1 (called from startup16.asm -> rt32.asm:INIT32_) ------------ */
@@ -179,6 +265,10 @@ void __cdecl rt_init32(FARPTR16 rp_fp16, USHORT data16_sel, USHORT off_init16, U
    }
    msi_init();
    ndis_set_irq(g_pci_irq);
+   g_init16->opt_f = g_opt_f;
+   fill_fw_path(g_init16->fw_path, g_init16->fw_path_c, hw_fw_name());
+   fill_fw_path(g_init16->fw_alt, g_init16->fw_alt_c, hw_fw_alt_name());
+   fill_fw_path(g_init16->pnvm_path, g_init16->pnvm_path_c, hw_pnvm_name());
    dd_step(3);
    if (STOP_HERE(3)) { g_init16->init_stop = 3; return; }
 
@@ -197,31 +287,39 @@ void __cdecl rt_init32_done(void)
       return;
 
    nrc = g_init16->ndis_reg_rc;
+   g_boot_fw_open_rc   = g_init16->fw_open_rc;
+   g_boot_fw_err       = g_init16->fw_err;
+   g_boot_pnvm_open_rc = g_init16->pnvm_open_rc;
+   g_boot_pnvm_err     = g_init16->pnvm_err;
    ndis_set_registered((USHORT)(nrc == 0));
+   ndis_pi_flush();
    if (!g_norm)                                        /* PROTOCOL.INI RM = 0 skips the Resource Manager registration */
       rm_register();
    dd_step(5);
    if (STOP_HERE(5))
       return;
 
-   ndis_pi_flush();
    tcom_always('I'); tcom_always('3');
    dd_step(6);
    if (STOP_HERE(6))
       return;
 
    if (g_opt_bad)
-      say(DRV_NAME ": warning - unknown option ignored (valid: /V /Q /W /B /S1../S9 /AA).");
+      say(DRV_NAME ": warning - unknown option ignored (valid: /V /Q /W /B /S1../S9 /AA /F0../F3 /NOFW).");
    if (g_opt_v) {
       say(DRV_NAME ": Intel wireless (iwlwifi mixed 16/32) WLAN driver for OS/2.");
       say(hw_name());
       say(DRV_NAME ": Version " DRV_VERSION "  Build " DRV_BUILD "  Date " __DATE__ " " __TIME__ ".");
       say(nrc == 0 ? DRV_NAME ": NDIS MAC registered with the Protocol Manager."
                    : DRV_NAME ": NDIS MAC not registered (no [" DRV_NIF "] in PROTOCOL.INI?).");
-      say(DRV_NAME ": GenMAC device WRND32$. Copy the firmware file to it at boot:");
-      say(hw_fw_name());
-      if (hw_pnvm_name())
-         say(hw_pnvm_name());
+      if (g_opt_f && g_fwblob.done && (!hw_pnvm_name() || g_pnvmblob.done)) {
+         say(DRV_NAME ": Firmware loaded at boot from \\IBMCOM\\MACS\\IWLWIFI\\.");
+      } else {
+         say(DRV_NAME ": GenMAC device WRND32$. Copy the firmware file to it at boot:");
+         say(hw_fw_name());
+         if (hw_pnvm_name())
+            say(hw_pnvm_name());
+      }
    }
    if (g_opt_w)
       say(DRV_NAME ": the boot pauses 30 seconds after all drivers are loaded.");
@@ -233,6 +331,14 @@ static void rt_initdone(RPH *rp)
    USHORT i;
 
    dd_step(8);
+   if (g_opt_f >= 2 && !g_hw_ready && !g_hw_failed &&
+       g_fwblob.done && (!hw_pnvm_name() || g_pnvmblob.done)) {
+      nic_lock();
+      g_boot_defer_irq = (USHORT)(g_opt_f == 2 ? 1 : 0);
+      g_boot_up_rc = (USHORT)hw_up();
+      g_boot_defer_irq = 0;
+      nic_unlock();
+   }
    if (g_opt_w && !g_opt_q)
       for (i = 0; i < 30 * 20; i++)
          dd_msleep(50);

@@ -97,15 +97,32 @@ typedef struct {
 #define INIT16_GDT_MAX  16
 #define INIT16_PBUF_SZ  256
 #define INIT16_MBUF_SZ  1024
+#define INIT16_PATH_SZ  80
+#define INIT16_FBUF_SZ  4096
 typedef struct {
    USHORT init_rc;
    USHORT init_stop;
    USHORT ndis_reg_rc;
    USHORT proto_len;
    USHORT msg_len;
+   USHORT opt_f;                /* out from INIT32_: 0=off (/NOFW), 1..3=/F1../F3          */
+   USHORT fw_kind;              /* in to FW_FEED32_: 1=ucode, 2=pnvm                       */
+   USHORT fw_len;               /* in to FW_FEED32_: 0xFFFF=begin, 1..4096=data, 0=eof     */
+   USHORT fw_rc;                /* out from FW_FEED32_: 0=ok, non-zero=Ring-0 error        */
+   USHORT fw_open_rc;           /* in to INIT32_DONE_: DOSOPEN rc for .ucode               */
+   USHORT fw_err;               /* in to INIT32_DONE_: read/alloc rc for .ucode            */
+   USHORT pnvm_open_rc;         /* in to INIT32_DONE_: DOSOPEN rc for .pnvm (if any)       */
+   USHORT pnvm_err;             /* in to INIT32_DONE_: read/alloc rc for .pnvm             */
    USHORT gdt_sels[INIT16_GDT_MAX];
    char   proto_buf[INIT16_PBUF_SZ];
    char   msg_buf[INIT16_MBUF_SZ];
+   char   fw_path[INIT16_PATH_SZ];
+   char   fw_path_c[INIT16_PATH_SZ];
+   char   fw_alt[INIT16_PATH_SZ];
+   char   fw_alt_c[INIT16_PATH_SZ];
+   char   pnvm_path[INIT16_PATH_SZ];
+   char   pnvm_path_c[INIT16_PATH_SZ];
+   UCHAR  fw_buf[INIT16_FBUF_SZ];
 } INIT16_SHARED;
 
 #pragma pack(pop)

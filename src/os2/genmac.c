@@ -480,6 +480,7 @@ void dd_genmac_ioctl(RP_GENIOCTL *rp)
       if (!g_hw_ready && !g_hw_failed && g_fwblob.done && (!hw_pnvm_name() || g_pnvmblob.done))
          hw_up();
       if (g_hw_ready) {
+         boot_attach_irq();
          hw_service();
          sta_poll();
          if (g_pj && !g_scanning && (long)(dd_ms() - g_pj_due) >= 0L) {

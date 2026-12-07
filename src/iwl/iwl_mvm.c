@@ -578,7 +578,8 @@ static int ax200_runtime(void)
    iwl_mac_reset();
    if (!g_cfgmac) {
       fmemcpy((UCHAR FAR *)g_mymac, (UCHAR FAR *)g_hw_mac, 6);
-      ndis_set_mac(g_mymac);
+      if (ndis_set_mac(g_mymac) == 0)
+         g_boot_mac_set = 1;
    }
    g_hw_nss = (UCHAR)(((iwl_valid_rx_ant() & 3) == 3) ? 2 : 1);
    step(0x64);
@@ -661,8 +662,14 @@ int hw_up(void)
       return fail("not enough DMA memory for the rings", (ULONG)dma_free_bytes());
    step(6);
    read_hw_rev();
-   if (hook_init() || irq_hook())
-      tstr("[iwl: no interrupt: polled]");
+   if (g_boot_defer_irq) {
+      g_irq_deferred = 1;
+   } else {
+      if (hook_init() || irq_hook())
+         tstr("[iwl: no interrupt: polled]");
+      else
+         ndis_set_irq(g_pci_irq);
+   }
    step(7);
    if (iwl_start_hw())
       return fail("the adapter could not be started", iwl_rd(CSR_GP_CNTRL));
@@ -738,7 +745,8 @@ int hw_up(void)
    iwl_mac_reset();
    if (!g_cfgmac) {
       fmemcpy((UCHAR FAR *)g_mymac, (UCHAR FAR *)g_hw_mac, 6);
-      ndis_set_mac(g_mymac);
+      if (ndis_set_mac(g_mymac) == 0)
+         g_boot_mac_set = 1;
    }
    g_hw_nss = (UCHAR)(((iwl_valid_rx_ant() & 3) == 3) ? 2 : 1);
    step(0x64);

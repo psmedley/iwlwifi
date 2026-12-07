@@ -180,46 +180,50 @@ void blob_reset(BLOB *b)
    b->done = 0;
 }
 
-int blob_write(BLOB *b, ULONG src_phys, USHORT n)
+int blob_write_flat(BLOB *b, const UCHAR *src, USHORT n)
 {
-   UCHAR *src_va;
-   ULONG  pos_off = 0;
+   ULONG pos_off = 0;
 
    if (!n)
       return 0;
-   src_va = (UCHAR *)phys_ioremap(src_phys, (ULONG)n);
-   if (!src_va)
-      return -3;
-
    while (n) {
       ULONG  bi   = b->len >> 16;
       USHORT boff = (USHORT)(b->len & 0xFFFFUL);
       ULONG  room;
       USHORT k;
 
-      if (bi >= BLOB_MAXBLK) {
-         phys_iounmap(src_va);
+      if (bi >= BLOB_MAXBLK)
          return -1;
-      }
       if (bi >= b->nblk) {
          void *va = NULL;
 
-         if (vmalloc_flat(CHUNK_SZ, 0UL, &va, NULL)) {
-            phys_iounmap(src_va);
+         if (vmalloc_flat(CHUNK_SZ, 0UL, &va, NULL))
             return -2;
-         }
          b->blk[b->nblk++] = (UCHAR *)va;
       }
       room = CHUNK_SZ - boff;
       k = (room < (ULONG)n) ? (USHORT)room : n;
-      rt_movmem(b->blk[bi] + boff, src_va + pos_off, k);
+      rt_movmem(b->blk[bi] + boff, src + pos_off, k);
       b->len  += k;
       pos_off += k;
       n = (USHORT)(n - k);
    }
-
-   phys_iounmap(src_va);
    return 0;
+}
+
+int blob_write(BLOB *b, ULONG src_phys, USHORT n)
+{
+   UCHAR *src_va;
+   int rc;
+
+   if (!n)
+      return 0;
+   src_va = (UCHAR *)phys_ioremap(src_phys, (ULONG)n);
+   if (!src_va)
+      return -3;
+   rc = blob_write_flat(b, src_va, n);
+   phys_iounmap(src_va);
+   return rc;
 }
 
 int blob_read(BLOB *b, ULONG off, UCHAR *dst, USHORT n)
