@@ -15,16 +15,21 @@ its assembler (WASM); no IBM DDK is needed.
 >
 > | Adapter | PCI id | Firmware (`bin/firmware/`) | State | Best result so far |
 > |---|---|---|---|---|
+> | Intel Wireless 7265 / 3165 | `8086:095A`, `095B`, `3165`, `3166` | `iwlwifi-7265D-29.ucode` (D step), `iwlwifi-7265-17.ucode` | working on 7265 (ThinkPad X250 `095B`, 5 GHz VHT80 and 2.4 GHz HT20, 2 streams, RX/TX aggregation, WPA2-PSK; 3165 not yet tried); needs `NETADDRESS` in PROTOCOL.INI; uses an ACPI.PSD message-signalled interrupt (MSI) | 5 GHz: 12.2 MB/s down, 10.2 MB/s up, 0 ms ping; 2.4 GHz: 6 MB/s down, 3.5 MB/s up |
 > | Intel Wireless-AC 8260 | `8086:24F3` | `iwlwifi-8000C-36.ucode` | working | 10.5-11 MB/s down, 10.7 MB/s up (5 GHz HT40) |
 > | Intel Wireless-AC 8265 / 8275 | `8086:24FD` | `iwlwifi-8265-36.ucode` | working (one tester's report, 2.4 GHz HT20: join, WPA2-PSK, transmit aggregation active) | no speeds reported yet |
 > | Intel Wireless-AC 9560 (CNVi) | `8086:A370`, subsystem `4030` | `iwlwifi-9000-pu-b0-jf-b0-46.ucode` | working | **15.4 MB/s down, 14.4 MB/s up** (5 GHz, 80 MHz VHT) |
 > | Intel Wi-Fi 6 AX200 / Killer AX1650 | `8086:2723` | `iwlwifi-cc-a0-77.ucode` (or `-50`) | working, experimental (scan, join, WPA2-PSK, DHCP, ping, downloads); firmware 77 recommended | 9.5 MB/s down (5 GHz VHT80, 2 streams, receive block ack), 300 MB without a reconnect; see docs/TESTING.md |
+> | Intel Wi-Fi 6 AX201 (CNVi) | `8086:A0F0`, `02F0`, `06F0`, `34F0`, `3DF0`, `43F0`, `4DF0` | `iwlwifi-QuZ-a0-hr-b0-77.ucode` (or `Qu-c0-hr-b0-77`) | working, experimental (tester report on `A0F0:0070`, QuZ/HR2: scan, join on HT40 2 streams, WPA2-PSK, RX block ack, data transfers) | awaiting speed figures |
+> | Intel Centrino Advanced-N 6205 [Taylor Peak] | `8086:0082`, `0085` | `iwlwifi-6000g2a-6.ucode` | written, experimental (`iwldvm` / `iwn` path: OTP/EEPROM, INIT calibration, RXON/ADD_NODE, CCMP PTK/GTK), not yet tried on hardware | - |
 > | Intel Wireless-N/AC 7260 | `8086:08B1`, `08B2` | `iwlwifi-7260-17.ucode` | written (the 7265 code path plus the interrupt coalescing work-around), not yet tried on hardware | - |
-> | Intel Wireless 7265 / 3165 | `8086:095A`, `095B`, `3165`, `3166` | `iwlwifi-7265D-29.ucode` (D step), `iwlwifi-7265-17.ucode` | working on 7265 (ThinkPad X250 `095B`, 5 GHz VHT80 and 2.4 GHz HT20, 2 streams, RX/TX aggregation, WPA2-PSK; 3165 not yet tried); needs `NETADDRESS` in PROTOCOL.INI; uses an ACPI.PSD message-signalled interrupt (MSI) | 5 GHz: 12.2 MB/s down, 10.2 MB/s up, 0 ms ping; 2.4 GHz: 6 MB/s down, 3.5 MB/s up |
+> | Intel Comet Lake PCH-LP CNVi (9461 / 9462 / 9560 / Killer 1550) | `8086:02F0` (Jefferson Peak RF) | `iwlwifi-QuZ-a0-jf-b0-77.ucode` (or `Qu-c0-jf-b0-77`) | written, experimental (QuZ MAC + JF radio; `WRND32$` prints `HWREV`/`RFID` to distinguish JF vs HR), not yet tried on hardware | - |
+> | Intel Wi-Fi 6E AX210 | `8086:2725` | `iwlwifi-ty-a0-gf-a0-77.ucode` + `.pnvm` (`so-a0-gf-a0` pair for subdev `0090`) | written, experimental (gen3 transport: IML, `.pnvm`, 64-byte RX desc, `tx_cmd_gen3`), not yet tried on hardware | - |
+> | Intel Wi-Fi 6E AX211 (CNVi) | `8086:51F0`, `51F1`, `54F0`, `7A70`, `7AF0` | `iwlwifi-so-a0-gf-a0-77.ucode` + `iwlwifi-so-a0-gf-a0.pnvm` | written, experimental (gen3 integrated CNVi + IMR support), not yet tried on hardware | - |
 >
-> The AX201 / AX210 / AX211 families need a further transport generation (see [docs/NEXT.md](docs/NEXT.md)); they are not
-> supported yet. The per-run history is in [docs/TESTING.md](docs/TESTING.md). A COM1 cable helps but is not required:
-> the driver state can be read from `\DEV\WRND32$`.
+> Newer Wi-Fi 7 (BE200 / `iwlmld`) adapters are not supported yet (see [docs/NEXT.md](docs/NEXT.md)); AX210/AX211 need both
+> `.ucode` and `.pnvm` copied to `\DEV\WRND32$` (in either order). The per-run history is in [docs/TESTING.md](docs/TESTING.md).
+> A COM1 cable helps but is not required: the driver state can be read from `\DEV\WRND32$`.
 
 ## What it does
 
