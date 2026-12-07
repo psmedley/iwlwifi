@@ -293,6 +293,26 @@ void __cdecl dd_timer_c(void)
 static UCHAR *rb_lin;
 static ULONG  rb_far;
 
+/* The access rights (LAR) and the limit (LSL) of a selector, 0 when it is not valid: a far call through a bad IDC selector from a
+ * driver header traps (000d, seen on a Centrino 6205 machine in rm_idc_16), so every IDC entry is checked before it is used. */
+extern ULONG sel_rights(USHORT sel);
+#pragma aux sel_rights = "movzx edx,dx" "xor eax,eax" "lar eax,edx" parm [dx] value [eax] modify [edx];
+extern ULONG sel_limit(USHORT sel);
+#pragma aux sel_limit = "movzx edx,dx" "xor eax,eax" "lsl eax,edx" parm [dx] value [eax] modify [edx];
+
+static int idc_valid(USHORT sel, USHORT ofs, USHORT dsel)
+{
+   if (!sel || !(sel & 0xFFF8U) || (sel & 4))              /* null selector, or an LDT one (the kernel header fields are GDT selectors) */
+      return 0;
+   if ((sel_rights(sel) & 0x9800UL) != 0x9800UL)           /* present, code */
+      return 0;
+   if (ofs > sel_limit(sel))
+      return 0;
+   if (dsel && ((sel_rights(dsel) & 0x9000UL) != 0x9000UL))
+      return 0;
+   return 1;
+}
+
 static int idc_setup(void)
 {
    if (rb_lin)
@@ -321,6 +341,8 @@ static int drv_find(const char *name8, USHORT *att)
          att[3] = *(USHORT *)(h + 0x12);
          att[4] = 0;
          att[5] = *(USHORT *)(h + 0x14);
+         if (!idc_valid(att[3], att[2], att[5]))
+            return -3;                                  /* the header has no usable IDC entry (never call it) */
          return 0;
       }
       nx = *(ULONG *)h;
