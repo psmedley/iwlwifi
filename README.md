@@ -59,19 +59,10 @@ registers with the Resource Manager (visible in `rmview`). `MSI = 0` and `RM = 0
 
 ## Install
 
-1. Copy `bin\IWLWIFI.OS2` and `install\IWLWIFI.NIF` to `C:\IBMCOM\MACS`.
+1. Copy `bin\IWLWIFI.OS2` and `bin\IWLWIFI.NIF` to `C:\IBMCOM\MACS`.
 2. Copy the firmware file(s) for your adapter (table above; from `bin\firmware\` or linux-firmware `intel/iwlwifi/`) to `C:\IBMCOM\MACS\IWLWIFI\`.
-3. `CONFIG.SYS`: `DEVICE=C:\IBMCOM\MACS\IWLWIFI.OS2 /V` (only one `WRND32$` driver can be loaded: remove GenMAC,
-   an RTL driver or the QCA6174 driver line).
-   - By default (`/F3`), the driver reads the firmware at `CMD_INIT` and brings up the adapter (with MSI/RESMGR$ and
-     its real factory MAC in NDIS) at `CMD_INITCOMPLETE` **before** `NETBIND.EXE` runs — no `STARTUP.CMD` firmware
-     copy and no `NETADDRESS` in `PROTOCOL.INI` are required.
-   - Optional boot switches: `/NOFW` (or `/F0`) disables boot loading and falls back to `STARTUP.CMD` (`copy /b ... \DEV\WRND32$`);
-     `/F1` preloads firmware at `CMD_INIT` without bringing up the adapter until post-boot; `/F2` brings up polled at
-     `CMD_INITCOMPLETE` and attaches IRQ/MSI on first post-boot `WRND32$` access; `/F3` (or `/F`) is the default.
-4. `PROTOCOL.INI`: bind `IWLWIFI_NIF` as in `install\PROTOCOL.INI.example` (`NETADDRESS` is optional; only needed to
-   override the hardware MAC or when booting with `/NOFW` / `/F1`).
-5. Reboot. `copy \DEV\WRND32$ con` prints the driver state (including `BOOTFW=` and `MAC=... (firmware at boot)`);
+3. Run NAPS or MPTS and add the Adapter and TCPIP protocol. The description will come up as `Intel Wireless (iwlwifi family) PCIe WLAN (OS/2 native)`
+4. Reboot. `copy \DEV\WRND32$ con` prints the driver state (including `BOOTFW=` and `MAC=... (firmware at boot)`);
    `echo up > \DEV\WRND32$` retries a failed start and `echo scan > \DEV\WRND32$` scans, with progress on COM1.
 
 ## Building
@@ -87,8 +78,8 @@ OS/2: `build.cmd` in `src`. See [BUILD.md](BUILD.md).
   src/wlan/   the chip-independent station (scan table, join, keys, EAPOL, Ethernet <-> 802.11) and hw.h, the
               contract a chip back end implements
   src/iwl/    the Intel iwlwifi back end: device table, firmware file, PCIe transport, the mvm firmware conversation
-  install/    NIF, PROTOCOL.INI and STARTUP.CMD examples, IWLMAC.CMD
-  bin/        the driver binary and the firmware file
+  install/    PROTOCOL.INI and STARTUP.CMD examples, IWLMAC.CMD
+  bin/        the driver binary, NIF, and the firmware files
   docs/       ARCHITECTURE, TESTING, ADDING-A-DEVICE, NEXT
 ```
 
