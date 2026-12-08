@@ -15,10 +15,10 @@ its assembler (WASM); no IBM DDK is needed.
 >
 > | Adapter | PCI id | Firmware (`bin/firmware/`) | State | Best result so far |
 > |---|---|---|---|---|
-> | Intel Wireless 7265 / 3165 | `8086:095A`, `095B`, `3165`, `3166` | `iwlwifi-7265D-29.ucode` (D step), `iwlwifi-7265-17.ucode` | working on 7265 (ThinkPad X250 `095B`, 5 GHz VHT80 and 2.4 GHz HT20, 2 streams, RX/TX aggregation, WPA2-PSK; 3165 not yet tried); needs `NETADDRESS` in PROTOCOL.INI; uses an ACPI.PSD message-signalled interrupt (MSI) | 5 GHz: 12.2 MB/s down, 10.2 MB/s up, 0 ms ping; 2.4 GHz: 6 MB/s down, 3.5 MB/s up |
+> | Intel Wireless 7265 / 3165 | `8086:095A`, `095B`, `3165`, `3166` | `iwlwifi-7265D-29.ucode` (D step), `iwlwifi-7265-17.ucode` | working on 7265 (ThinkPad X250 `095B`, 5 GHz VHT80 and 2.4 GHz HT20, 2 streams, RX/TX aggregation, WPA2-PSK; boot-time firmware + automatic MAC verified; 3165 not yet tried); uses an ACPI.PSD message-signalled interrupt (MSI) | 5 GHz: 12.2 MB/s down, 10.2 MB/s up, 0 ms ping; 2.4 GHz: 6 MB/s down, 3.5 MB/s up |
 > | Intel Wireless-AC 8260 | `8086:24F3` | `iwlwifi-8000C-36.ucode` | working | 10.5-11 MB/s down, 10.7 MB/s up (5 GHz HT40) |
-> | Intel Wireless-AC 8265 / 8275 | `8086:24FD` | `iwlwifi-8265-36.ucode` | working (one tester's report, 2.4 GHz HT20: join, WPA2-PSK, transmit aggregation active) | no speeds reported yet |
-> | Intel Wireless-AC 9560 (CNVi) | `8086:A370`, subsystem `4030` | `iwlwifi-9000-pu-b0-jf-b0-46.ucode` | working | **15.4 MB/s down, 14.4 MB/s up** (5 GHz, 80 MHz VHT) |
+> | Intel Wireless-AC 8265 / 8275 | `8086:24FD` | `iwlwifi-8265-36.ucode` | working (boot-time firmware + automatic MAC verified; 2.4 GHz HT20: join, WPA2-PSK, transmit aggregation active) | no speeds reported yet |
+> | Intel Wireless-AC 9560 (CNVi) | `8086:A370`, subsystem `4030` | `iwlwifi-9000-pu-b0-jf-b0-46.ucode` | working (boot-time firmware + automatic MAC verified) | **15.4 MB/s down, 14.4 MB/s up** (5 GHz, 80 MHz VHT) |
 > | Intel Wi-Fi 6 AX200 / Killer AX1650 | `8086:2723` | `iwlwifi-cc-a0-77.ucode` (or `-50`) | working, experimental (scan, join, WPA2-PSK, DHCP, ping, downloads); firmware 77 recommended | 9.5 MB/s down (5 GHz VHT80, 2 streams, receive block ack), 300 MB without a reconnect; see docs/TESTING.md |
 > | Intel Wi-Fi 6 AX201 (CNVi) | `8086:A0F0`, `02F0`, `06F0`, `34F0`, `3DF0`, `43F0`, `4DF0` | `iwlwifi-QuZ-a0-hr-b0-77.ucode` (or `Qu-c0-hr-b0-77`) | working, experimental (tester report on `A0F0:0070`, QuZ/HR2: scan, join on HT40 2 streams, WPA2-PSK, RX block ack, data transfers) | awaiting speed figures |
 > | Intel Centrino Advanced-N 6205 [Taylor Peak] | `8086:0082`, `0085` | `iwlwifi-6000g2a-6.ucode` | written, experimental (`iwldvm` / `iwn` path: OTP/EEPROM, INIT calibration, RXON/ADD_NODE, CCMP PTK/GTK), not yet tried on hardware | - |
@@ -28,15 +28,16 @@ its assembler (WASM); no IBM DDK is needed.
 > | Intel Wi-Fi 6E AX211 (CNVi) | `8086:51F0`, `51F1`, `54F0`, `7A70`, `7AF0` | `iwlwifi-so-a0-gf-a0-77.ucode` + `iwlwifi-so-a0-gf-a0.pnvm` | written, experimental (gen3 integrated CNVi + IMR support), not yet tried on hardware | - |
 >
 > Newer Wi-Fi 7 (BE200 / `iwlmld`) adapters are not supported yet (see [docs/NEXT.md](docs/NEXT.md)); AX210/AX211 need both
-> `.ucode` and `.pnvm` copied to `\DEV\WRND32$` (in either order). The per-run history is in [docs/TESTING.md](docs/TESTING.md).
-> A COM1 cable helps but is not required: the driver state can be read from `\DEV\WRND32$`.
+> `.ucode` and `.pnvm` placed in `C:\IBMCOM\MACS\IWLWIFI\` (or copied to `\DEV\WRND32$` in either order if using `/NOFW`).
+> The per-run history is in [docs/TESTING.md](docs/TESTING.md). A COM1 cable helps but is not required: the driver state can
+> be read from `\DEV\WRND32$`.
 
 ## What it does
 
 | Step | Code | Status |
 |---|---|---|
 | Find the card on the PCI bus (device table), map BAR0, DMA memory | `os2/pci.c`, `os2/mem.c`, `iwl/iwl_cfg.c` | written |
-| Take `iwlwifi-8000C-36.ucode` written to `\DEV\WRND32$`, parse its TLVs | `os2/dbg.c`, `iwl/iwl_fw.c` | written, tested on the file |
+| Stream the card's `.ucode` (and optional `.pnvm`) from `\IBMCOM\MACS\IWLWIFI\` at `CMD_INIT` (or `\DEV\WRND32$` fallback) and bring up the adapter + factory MAC at `CMD_INITCOMPLETE` before `NETBIND.EXE` | `os2/startup16.asm`, `os2/strat.c`, `os2/mem.c`, `iwl/iwl_fw.c` | working (tested on 7265, 8265, 9560) |
 | Power-up (APM), NIC init, receive ring, TX rings and scheduler, interrupt | `iwl/iwl_trans.c` | written |
 | INIT firmware: secured CPU1/CPU2 download over the FH service channel, ALIVE | `iwl/iwl_trans.c`, `iwl/iwl_mvm.c` | written |
 | NVM: MAC address, antennas, bands, channel list, LAR | `iwl/iwl_nvm.c` | written |
@@ -56,17 +57,22 @@ Interrupts: where ACPI.PSD offers one (as the OS/2 AHCI and NVMe drivers use), t
 interrupt vector and hooks that; otherwise it uses the PCI interrupt line, with a timer poll as a safety net. The driver also
 registers with the Resource Manager (visible in `rmview`). `MSI = 0` and `RM = 0` in PROTOCOL.INI turn these off.
 
-## Install (for testing)
+## Install
 
 1. Copy `bin\IWLWIFI.OS2` and `install\IWLWIFI.NIF` to `C:\IBMCOM\MACS`.
-2. Copy the firmware file for your adapter (table above; from linux-firmware `intel/iwlwifi/`) to `C:\IBMCOM\MACS\IWLWIFI\`.
+2. Copy the firmware file(s) for your adapter (table above; from `bin\firmware\` or linux-firmware `intel/iwlwifi/`) to `C:\IBMCOM\MACS\IWLWIFI\`.
 3. `CONFIG.SYS`: `DEVICE=C:\IBMCOM\MACS\IWLWIFI.OS2 /V` (only one `WRND32$` driver can be loaded: remove GenMAC,
    an RTL driver or the QCA6174 driver line).
-4. `PROTOCOL.INI`: bind `IWLWIFI_NIF` as in `install\PROTOCOL.INI.example`.
-5. `STARTUP.CMD`: the `copy /b` line from `install\STARTUP.CMD.example`.
-6. Reboot. `copy \DEV\WRND32$ con` prints the driver state; `echo up > \DEV\WRND32$` retries a failed start and
-   `echo scan > \DEV\WRND32$` scans, with progress on COM1. Once `STATE=0064 READY`, `IWLMAC.CMD` writes the
-   adapter's MAC into PROTOCOL.INI.
+   - By default (`/F3`), the driver reads the firmware at `CMD_INIT` and brings up the adapter (with MSI/RESMGR$ and
+     its real factory MAC in NDIS) at `CMD_INITCOMPLETE` **before** `NETBIND.EXE` runs — no `STARTUP.CMD` firmware
+     copy and no `NETADDRESS` in `PROTOCOL.INI` are required.
+   - Optional boot switches: `/NOFW` (or `/F0`) disables boot loading and falls back to `STARTUP.CMD` (`copy /b ... \DEV\WRND32$`);
+     `/F1` preloads firmware at `CMD_INIT` without bringing up the adapter until post-boot; `/F2` brings up polled at
+     `CMD_INITCOMPLETE` and attaches IRQ/MSI on first post-boot `WRND32$` access; `/F3` (or `/F`) is the default.
+4. `PROTOCOL.INI`: bind `IWLWIFI_NIF` as in `install\PROTOCOL.INI.example` (`NETADDRESS` is optional; only needed to
+   override the hardware MAC or when booting with `/NOFW` / `/F1`).
+5. Reboot. `copy \DEV\WRND32$ con` prints the driver state (including `BOOTFW=` and `MAC=... (firmware at boot)`);
+   `echo up > \DEV\WRND32$` retries a failed start and `echo scan > \DEV\WRND32$` scans, with progress on COM1.
 
 ## Building
 
