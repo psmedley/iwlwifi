@@ -20,6 +20,7 @@ struct net_s;
 int    hw_pci_match(USHORT ven, USHORT dev, USHORT subven, USHORT subdev); /* INIT: 1 = this back end drives it */
 char  *hw_name(void);                           /* the adapter's name (after a match)                        */
 char  *hw_fw_name(void);                        /* the firmware file the device needs                        */
+char  *hw_fw_alt_name(void);                    /* fallback firmware file name, or NULL if none              */
 char  *hw_pnvm_name(void);                      /* external PNVM file (AX210/AX211), or NULL if none         */
 int    hw_fw_is_mine(UCHAR FAR *head, USHORT n);   /* the first bytes of a file written to the device: 1 = firmware */
 int    hw_pnvm_is_mine(UCHAR FAR *head, USHORT n); /* the first bytes of a file written to the device: 1 = PNVM     */
@@ -34,6 +35,7 @@ extern UCHAR  g_hw_nss;                         /* receive spatial streams (HT M
 
 int    hw_up(void);                             /* full bring-up; 0 = ready                                  */
 void   hw_down(void);
+void   hw_attach_irq_deferred(void);            /* /F2: drain + clear sticky CSR_INT before enabling MSI/IRQ */
 void   hw_service(void);                        /* process completed work: never blocks (task time or hook)  */
 int    hw_wait(USHORT *flag, USHORT ms);        /* service until *flag != 0; 0 = set, -1 = timeout           */
 USHORT hw_pending(void);                        /* polling fall-back: a device interrupt cause is set          */

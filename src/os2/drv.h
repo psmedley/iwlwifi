@@ -110,6 +110,7 @@ typedef struct {
 extern BLOB g_fwblob;
 extern BLOB g_pnvmblob;
 int    blob_write(BLOB *b, ULONG src_phys, USHORT n);
+int    blob_write_flat(BLOB *b, const UCHAR *src, USHORT n);
 int    blob_read(BLOB *b, ULONG off, UCHAR *dst, USHORT n);
 ULONG  blob_rd32(BLOB *b, ULONG off);
 void   blob_reset(BLOB *b);
@@ -140,6 +141,15 @@ void   dd_genmac_ioctl(RP_GENIOCTL *rp);
 void   dd_shutdown(void);
 void   nic_lock(void);
 void   nic_unlock(void);
+
+/* ---- boot-time firmware loading & CMD_INITCOMPLETE bring-up (strat.c) -------------------------- */
+extern USHORT g_opt_f;
+extern USHORT g_boot_fw_open_rc, g_boot_fw_err;
+extern USHORT g_boot_pnvm_open_rc, g_boot_pnvm_err;
+extern USHORT g_boot_up_rc;
+extern USHORT g_boot_defer_irq, g_irq_deferred;
+extern UCHAR  g_boot_mac_set;
+void   boot_attach_irq(void);
 
 /* ---- device read/write (dbg.c) ---------------------------------------------------------------- */
 void   dd_dev_open(USHORT sfn);

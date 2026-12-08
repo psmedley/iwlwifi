@@ -639,6 +639,24 @@ void hw_hook(void)
    }
 }
 
+/* /F2 deferred IRQ attach: drain completions & clear sticky CSR_INT/FH_INT before enabling MSI/IRQ */
+void hw_attach_irq_deferred(void)
+{
+   if (!g_trans_on)
+      return;
+   set_mask(0UL);
+   hw_service();
+   iwl_wr(CSR_INT, 0xFFFFFFFFUL);
+   iwl_wr(CSR_FH_INT_STATUS, 0xFFFFFFFFUL);
+   g_irq_masked = 0;
+   if (hook_init() || irq_hook())
+      tstr("[iwl: deferred IRQ hook failed: polled]");
+   else
+      ndis_set_irq(g_pci_irq);
+   set_mask(CSR_INI_SET_MASK);
+   g_intmask_on = 1;
+}
+
 int hw_wait(USHORT *flag, USHORT ms)
 {
    ULONG t0 = dd_ms();

@@ -527,7 +527,8 @@ static int dvm_config(void)
 
    if (!g_cfgmac) {
       fmemcpy((UCHAR FAR *)g_mymac, (UCHAR FAR *)g_hw_mac, 6);
-      ndis_set_mac(g_mymac);
+      if (ndis_set_mac(g_mymac) == 0)
+         g_boot_mac_set = 1;
    }
    fmemset((UCHAR FAR *)&g_rxon, 0, sizeof(g_rxon));
    fmemcpy((UCHAR FAR *)g_rxon.myaddr, (UCHAR FAR *)g_mymac, 6);
@@ -584,8 +585,14 @@ int iwl6_up(void)
    dvm_step(6);
    g_hw_rev = iwl_rd(CSR_HW_REV);
    g_hw_rf_id = 0UL;
-   if (hook_init() || irq_hook())
-      tstr("[iwl6: no interrupt: polled]");
+   if (g_boot_defer_irq) {
+      g_irq_deferred = 1;
+   } else {
+      if (hook_init() || irq_hook())
+         tstr("[iwl6: no interrupt: polled]");
+      else
+         ndis_set_irq(g_pci_irq);
+   }
    dvm_step(7);
    if (iwl_start_hw())
       return dvm_fail("6205: adapter could not be started", iwl_rd(CSR_GP_CNTRL));

@@ -113,6 +113,7 @@ CODE32 segment
         ; 32-bit C __cdecl entry points
         extrn _rt_init32         : near
         extrn _ndis_pi_feed      : near
+        extrn _boot_fw_feed      : near
         extrn _rt_init32_done    : near
         extrn _rt_strategy32     : near
         extrn _dd_irq_c          : near
@@ -159,7 +160,7 @@ INIT32_ proc far
         retf
 INIT32_ endp
 
-; PI_FEED32_: called from IWLHLP$ CMD_GENIOCTL during INIT
+; PI_FEED32_: called from IWLHLP$ CMD_GENIOCTL func 1 during INIT
         align 4
         public PI_FEED32_
 PI_FEED32_ proc far
@@ -177,6 +178,27 @@ PI_FEED32_ proc far
         pop     ds
         retf
 PI_FEED32_ endp
+
+; FW_FEED32_: called from IWLHLP$ CMD_GENIOCTL func 2 during INIT
+        align 4
+        public FW_FEED32_
+FW_FEED32_ proc far
+        push    ds
+        push    es
+        push    fs
+        push    gs
+        push    ebx
+        LOAD_FLAT_DS
+        THUNK_TO_32
+        call    _boot_fw_feed
+        THUNK_TO_16
+        pop     ebx
+        pop     gs
+        pop     fs
+        pop     es
+        pop     ds
+        retf
+FW_FEED32_ endp
 
 ; INIT32_DONE_: called from IWLHLP$ CMD_CLOSE at end of INIT
         align 4

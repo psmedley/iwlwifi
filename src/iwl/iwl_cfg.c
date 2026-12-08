@@ -207,6 +207,21 @@ char *hw_fw_name(void)
    return g_cfg ? g_cfg->fw : "iwlwifi-8000C-36.ucode";
 }
 
+char *hw_fw_alt_name(void)
+{
+   if (!g_cfg)
+      return (char *)0;
+   if (g_cfg == &cfg_ax200)
+      return "iwlwifi-cc-a0-50.ucode";
+   if (g_cfg == &cfg_ax201_500 || g_cfg == &cfg_ax201_1820 || g_cfg == &cfg_ax201_12000)
+      return "iwlwifi-Qu-c0-hr-b0-77.ucode";
+   if (g_cfg == &cfg_cml_quz_jf)
+      return "iwlwifi-Qu-c0-jf-b0-77.ucode";
+   if (g_cfg == &cfg_7265)
+      return "iwlwifi-7265-17.ucode";
+   return (char *)0;
+}
+
 char *hw_pnvm_name(void)
 {
    return g_cfg ? g_cfg->pnvm : (char *)0;

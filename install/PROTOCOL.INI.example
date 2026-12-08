@@ -16,9 +16,10 @@
 
    DriverName = WRND32$
 
-   ; Your adapter's MAC (HWMAC= in the status text; IWLMAC.CMD writes it here). Recommended: TCP/IP copies the
-   ; address at bind time, which can be before the firmware has run and the driver knows the real one.
-   NETADDRESS = "000000000000"
+   ; Optional MAC override: by default the driver loads firmware at boot and populates the adapter's real
+   ; factory MAC in NDIS before NETBIND.EXE runs, so NETADDRESS is not needed unless you want to spoof the MAC
+   ; or you boot with /NOFW (/F0) or /F1 (in which case IWLMAC.CMD can write HWMAC= here).
+   ; NETADDRESS = "000000000000"
 
    ; Optional: hook this interrupt line (decimal, 1-23) instead of the one the PCI configuration register names.
    ; Only for a card whose interrupts never arrive (the status shows IRQS=0000 although the card is busy);
