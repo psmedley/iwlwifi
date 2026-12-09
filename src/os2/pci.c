@@ -302,9 +302,9 @@ extern ULONG sel_limit(USHORT sel);
 
 static int idc_valid(USHORT sel, USHORT ofs, USHORT dsel)
 {
-   if (!sel || !(sel & 0xFFF8U) || (sel & 4))              /* null selector, or an LDT one (the kernel header fields are GDT selectors) */
+   if (!sel || !(sel & 0xFFF8U) || (sel & 7))              /* null, LDT, or non-Ring-0 RPL selector */
       return 0;
-   if ((sel_rights(sel) & 0x9800UL) != 0x9800UL)           /* present, code */
+   if ((sel_rights(sel) & 0xF800UL) != 0x9800UL)           /* present, DPL=0, code */
       return 0;
    if (ofs > sel_limit(sel))
       return 0;
@@ -354,25 +354,34 @@ static int drv_find(const char *name8, USHORT *att)
 }
 
 /* ---- Resource Manager registration (RESMGR$), the same calls Drv32's Rm1* wrappers make --------------------------------
- * The structures live in the DATA16 block rm_blk (the RM wants 16:16 pointers). Layout of that 256-byte block: */
-#define RB_HDRV   0x00        /* ULONG driver handle                    */
-#define RB_HADP   0x04        /* ULONG adapter handle                   */
-#define RB_AHRES  0x08        /* AHRESOURCE: ULONG count, handles       */
-#define RB_DRV    0x20        /* DRIVERSTRUCT (28 bytes)                */
-#define RB_ADS    0x40        /* ADAPTERSTRUCT (24 bytes)               */
-#define RB_ADJ    0x58        /* ADJUNCT (10 bytes)                     */
-#define RB_RES    0x68        /* RESOURCESTRUCT (20 bytes)              */
-#define RB_HRES   0x80        /* ULONG resource handle (out)            */
-#define RB_NAME   0x90
-#define RB_DESC   0xA0
-#define RB_VEND   0xC0
-#define RB_ADESC  0xD0
+ * The structures live in the DATA16 block rm_blk (the RM wants 16:16 pointers). Layout of that 384-byte block: */
+#define RB_HDRV     0x000     /* ULONG driver handle                    */
+#define RB_HADP     0x004     /* ULONG adapter handle                   */
+#define RB_AHRES    0x008     /* AHRESOURCE: ULONG count, handles       */
+#define RB_DRV      0x020     /* DRIVERSTRUCT (28 bytes)                */
+#define RB_ADS      0x040     /* ADAPTERSTRUCT (24 bytes)               */
+#define RB_ADJ      0x058     /* ADJUNCT (10 bytes)                     */
+#define RB_RES      0x068     /* RESOURCESTRUCT (20 bytes)              */
+#define RB_HRES     0x080     /* ULONG resource handle (out)            */
+#define RB_NAME     0x090     /* 16 bytes                               */
+#define RB_DESC     0x0A0     /* 32 bytes                               */
+#define RB_VEND     0x0C0     /* 16 bytes                               */
+#define RB_ADESC    0x0D0     /* 176 bytes (up to RB_RM_ATT)            */
+#define RB_RM_ATT   384       /* rm_att (6 USHORTs, immediately after rm_blk) */
+#define RB_PSD_ATT  396       /* psd_att (6 USHORTs, immediately after rm_att) */
 USHORT g_rm_stage;
 long   g_rm_rc = -1, g_rm_irq_rc = -1;
-static void rb_str(UCHAR off, const char *s)
+static void rb_str(USHORT off, USHORT max, const char *s)
 {
    UCHAR *d = rb_lin + off;
-   while ((*d++ = (UCHAR)*s++) != 0) ;
+   USHORT n = 0;
+   if (!max)
+      return;
+   while (n + 1 < max && s[n]) {
+      d[n] = (UCHAR)s[n];
+      n++;
+   }
+   d[n] = 0;
 }
 
 static ULONG rb_rd(UCHAR off) { return *(ULONG *)(rb_lin + off); }
@@ -409,13 +418,13 @@ void rm_register(void)
    long  rc;
 
    g_rm_stage = 1;
-   if (idc_setup() || drv_find("RESMGR$ ", (USHORT *)(rb_lin + 256)))
+   if (idc_setup() || drv_find("RESMGR$ ", (USHORT *)(rb_lin + RB_RM_ATT)))
       return;
    g_rm_stage = 2;
-   rb_str(RB_NAME, "IWLWIFI.OS2");
-   rb_str(RB_DESC, "Intel WiFi NDIS driver");
-   rb_str(RB_VEND, "psmedley");
-   rb_str(RB_ADESC, hw_name());
+   rb_str(RB_NAME,  RB_DESC   - RB_NAME,  "IWLWIFI.OS2");
+   rb_str(RB_DESC,  RB_VEND   - RB_DESC,  "Intel WiFi NDIS driver");
+   rb_str(RB_VEND,  RB_ADESC  - RB_VEND,  "psmedley");
+   rb_str(RB_ADESC, RB_RM_ATT - RB_ADESC, hw_name());
    rb_wr32(RB_DRV + 0, rb_far + RB_NAME);             /* DrvrName     */
    rb_wr32(RB_DRV + 4, rb_far + RB_DESC);             /* DrvrDescript */
    rb_wr32(RB_DRV + 8, rb_far + RB_VEND);             /* VendorName   */
@@ -511,7 +520,7 @@ static UCHAR g_psd_ver[0x24];
 
 void msi_init(void)
 {
-   g_psd_attach_rc = (USHORT)(idc_setup() || drv_find("ACPICA$ ", (USHORT *)(rb_lin + 268)));
+   g_psd_attach_rc = (USHORT)(idc_setup() || drv_find("ACPICA$ ", (USHORT *)(rb_lin + RB_PSD_ATT)));
 }
 
 static int msi_alloc(UCHAR *irq)

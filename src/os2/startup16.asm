@@ -154,7 +154,6 @@ init16_fbuf         db 4096 dup (0)     ; 4 KB firmware streaming chunk buffer
 ; and the fixed request packet that returns the PSD function-table pointer at offset 13h.
         public psd_name
 psd_name        db 'ACPICA$', 0
-        public psd_att
         public psd_pkt
 psd_pkt         db 1Dh, 0, 10h, 0, 0, 0, 0, 0
                 db 0, 0, 0, 0, 0, 88h, 9Fh, 0
@@ -168,11 +167,11 @@ rm_sv_ds        dw 0
         public rm_sv_es
 rm_sv_es        dw 0
         public rm_blk
-rm_blk          db 256 dup (0)             ; RM structures (flat-accessible from the 32-bit code, 16:16 pointers for the RM)
+rm_blk          db 384 dup (0)             ; RM structures (flat-accessible from the 32-bit code, 16:16 pointers for the RM)
         public rm_att
-rm_att          dw 6 dup (0)               ; rm_blk + 256: RESMGR$ IDC record (filled by the driver-chain walk in pci.c)
+rm_att          dw 6 dup (0)               ; rm_blk + 384: RESMGR$ IDC record (filled by the driver-chain walk in pci.c)
         public psd_att
-psd_att         dw 6 dup (0)               ; rm_blk + 268: ACPICA$ IDC record
+psd_att         dw 6 dup (0)               ; rm_blk + 396: ACPICA$ IDC record
 szHelpName      db 'IWLHLP$', 0
 szProtoIni      db '\IBMCOM\PROTOCOL.INI', 0
 
