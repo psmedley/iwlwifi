@@ -158,7 +158,7 @@ static const iwl_dev_t g_devs[] = {
    { 0xA370, 0x4030, &cfg_9560, "Intel(R) Wireless-AC 9560 160MHz" },
    { 0xA370, 0xFFFF, &cfg_9560, "Intel(R) Wireless-AC 9560 CNVi" },   /* Cannon Lake PCH CNVi */
    { 0x9FD0, 0xFFFF, &cfg_9560, "Intel(R) Wireless-AC 9560 CNVi (experimental)" },
-   { 0x9DF0, 0xFFFF, &cfg_9560_x, "Intel(R) Wireless-AC 9560 CNVi (not supported yet)" },
+   { 0x9DF0, 0xFFFF, &cfg_9560, "Intel(R) Wireless-AC 9560 CNVi (experimental)" },
    { 0x31DC, 0xFFFF, &cfg_9560_x, "Intel(R) Wireless-AC 9560 CNVi (not supported yet)" },
 };
 #define NDEVS (sizeof(g_devs) / sizeof(g_devs[0]))
