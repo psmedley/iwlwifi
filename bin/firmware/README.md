@@ -5,6 +5,7 @@ The driver needs one file (or two on AX210/AX211: `.ucode` and `.pnvm`), placed 
 | Adapter | File | Source |
 |---|---|---|
 | Intel Centrino Advanced-N 6205 [Taylor Peak] (`8086:0082`, `0085`), experimental | `iwlwifi-6000g2a-6.ucode` (677,296 bytes, firmware 18.168.6.1) | linux-firmware `intel/iwlwifi/` |
+| Intel Centrino Advanced-N 6200 (`8086:422C`, `4239`), experimental | `iwlwifi-6000-4.ucode` (454,608 bytes, firmware 9.221.4.1; the old pre-TLV file format, which the driver reads itself) | linux-firmware |
 | Intel Wireless-AC 8260 (`8086:24F3`, `24F4`, `24F5`, `24F6`) | `iwlwifi-8000C-36.ucode` (2,425,084 bytes, firmware 36.c8e8e144.0) | linux-firmware `intel/iwlwifi/` |
 | Intel Wireless-AC 9560 (`8086:A370`, subsystem `4030`, CNVi) | `iwlwifi-9000-pu-b0-jf-b0-46.ucode` (1,519,568 bytes, firmware 46.7e3e4b69.0, the file Linux loads on this card) | linux-firmware `intel/iwlwifi/` |
 | Intel Wireless-N/AC 7260 (`8086:08B1`, `08B2`), experimental | `iwlwifi-7260-17.ucode` (1,049,340 bytes) | linux-firmware `intel/iwlwifi/` |

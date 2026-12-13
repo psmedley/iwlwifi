@@ -68,6 +68,7 @@ SIZE_IS(dvm_txpower_t, 4);
 /* Only the 8000 family is driven by this build. The others are listed so that the driver can name what it
  * found, and as the starting point for adding them (docs/ADDING-A-DEVICE.md). */
 static const iwl_cfg_t cfg_6205 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iwlwifi-6000g2a-6.ucode" };
+static const iwl_cfg_t cfg_6200 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iwlwifi-6000-4.ucode" };   /* 6000 series first generation (Centrino Advanced-N 6200): the pre-TLV firmware file, no temperature offset calibration */
 static const iwl_cfg_t cfg_8260 = { IWL_FAM_8000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-8000C-36.ucode" };
 static const iwl_cfg_t cfg_8265 = { IWL_FAM_8000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-8265-36.ucode" };
 static const iwl_cfg_t cfg_7260 = { IWL_FAM_7000, IWL_NVM,     1, 1, 16384U, "iwlwifi-7260-17.ucode" };   /* the 7265 code path plus the interrupt coalescing work-around (host_int_oper) */
@@ -90,6 +91,8 @@ static const iwl_dev_t g_devs[] = {
    /* 6000 family (iwldvm / iwn: Centrino Advanced-N 6205 Taylor Peak) */
    { 0x0082, 0xFFFF, &cfg_6205, "Intel(R) Centrino(R) Advanced-N 6205 (experimental)" },
    { 0x0085, 0xFFFF, &cfg_6205, "Intel(R) Centrino(R) Advanced-N 6205 AGN (experimental)" },
+   { 0x422C, 0xFFFF, &cfg_6200, "Intel(R) Centrino(R) Advanced-N 6200 AGN (experimental)" },
+   { 0x4239, 0xFFFF, &cfg_6200, "Intel(R) Centrino(R) Advanced-N 6200 AGN (experimental)" },
    /* 8000 family (Linux cfg/8000.c: iwl8260_cfg, iwl8265_cfg) */
    { 0x24F3, 0xFFFF, &cfg_8260, "Intel(R) Dual Band Wireless-AC 8260" },
    { 0x24F4, 0xFFFF, &cfg_8260, "Intel(R) Dual Band Wireless-AC 8260" },
@@ -223,6 +226,11 @@ char *hw_fw_alt_name(void)
    return (char *)0;
 }
 
+int hw_dvm_gen1(void)
+{
+   return g_cfg == &cfg_6200;
+}
+
 char *hw_pnvm_name(void)
 {
    return g_cfg ? g_cfg->pnvm : (char *)0;
@@ -233,6 +241,9 @@ int hw_fw_is_mine(UCHAR FAR *h, USHORT n)
 {
    if (n < 8)
       return 0;
+   /* pre-TLV 6000 file: ver (api 3..6 in byte 1), build, then the image sizes (multiples of 4, instruction image 4 KB..1 MB) */
+   if (n >= 28 && h[1] >= 3 && h[1] <= 6 && h[3] != 0 && !(h[8] & 3) && h[10] != 0 && h[10] < 0x10 && h[11] == 0)
+      return 1;
    return h[0] == 0 && h[1] == 0 && h[2] == 0 && h[3] == 0 && h[4] == 'I' && h[5] == 'W' && h[6] == 'L' && h[7] == '\n';
 }
 

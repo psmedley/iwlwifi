@@ -91,6 +91,37 @@ static void ver_str(ULONG major, ULONG minor, ULONG api)
    s[n] = 0;
 }
 
+/* Pre-TLV firmware (Linux iwl_parse_v1_v2_firmware, api 3 and later = "v2" header): ULONG ver (major 31..24,
+ * minor 23..16, api 15..8), ULONG build, ULONG inst_size, data_size, init_size, init_data_size, boot_size, then the
+ * images in that order. Instruction images load at 0x000000, data images at 0x800000 (as the TLV 6000 images). */
+static int fw_parse_v2(void)
+{
+   ULONG  inst, data, init, initd, boot, pos = 28, len = g_fwblob.len;
+   U32    u;
+
+   u.l = blob_rd32(&g_fwblob, 0);
+   g_fw.major = u.b[3];
+   ver_str((ULONG)u.b[3], (ULONG)u.b[2], (ULONG)u.b[1]);
+   inst = blob_rd32(&g_fwblob, 8);
+   data = blob_rd32(&g_fwblob, 12);
+   init = blob_rd32(&g_fwblob, 16);
+   initd = blob_rd32(&g_fwblob, 20);
+   boot = blob_rd32(&g_fwblob, 24);
+   if (inst > len || data > len || init > len || initd > len || boot > len ||
+       28UL + inst + data + init + initd + boot > len) {
+      dd_err("firmware file truncated", len);
+      return -2;
+   }
+   if (store_dvm_section(UCODE_REGULAR, 0x000000UL, pos, inst)) return -3;
+   pos += inst;
+   if (store_dvm_section(UCODE_REGULAR, 0x800000UL, pos, data)) return -3;
+   pos += data;
+   if (store_dvm_section(UCODE_INIT, 0x000000UL, pos, init)) return -3;
+   pos += init;
+   if (store_dvm_section(UCODE_INIT, 0x800000UL, pos, initd)) return -3;
+   return 0;
+}
+
 int iwl_fw_parse(void)
 {
    static UCHAR t[16];
@@ -101,6 +132,8 @@ int iwl_fw_parse(void)
    rt_setmem((PVOID)g_cmdver, 0, sizeof(g_cmdver));
    g_fw.n_scan_channels = 40;                     /* IWM_DEFAULT_SCAN_CHANNELS                            */
    len = g_fwblob.len;
+   if (len >= 28 && blob_rd32(&g_fwblob, 0) != 0UL && g_cfg && IWL_IS_DVM(g_cfg->family))
+      return fw_parse_v2();                       /* 6000 (not g2): the pre-TLV file iwlwifi-6000-4.ucode    */
    if (len < HDR_LEN || blob_rd32(&g_fwblob, 0) != 0UL || blob_rd32(&g_fwblob, 4) != TLV_UCODE_MAGIC)
       return -1;
    v = blob_rd32(&g_fwblob, 72);                  /* ver: major 31..24, minor 23..16, api 15..8            */

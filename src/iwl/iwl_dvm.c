@@ -515,7 +515,7 @@ static int dvm_config(void)
    UCHAR  ch = g_nvm_nchan ? g_nvm_chan[0] : 1;
    USHORT is_5g = (USHORT)(ch > 14);
 
-   if (dvm_send_temp_offset())
+   if (!hw_dvm_gen1() && dvm_send_temp_offset())
       return dvm_fail("6205: temperature offset calibration failed", 0UL);
    if (dvm_runtime_calib())
       return dvm_fail("6205: runtime calibration config failed", 0UL);
