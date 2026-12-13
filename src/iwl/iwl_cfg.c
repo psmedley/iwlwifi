@@ -99,6 +99,7 @@ static const iwl_dev_t g_devs[] = {
    { 0x4232, 0xFFFF, &cfg_5100, "Intel(R) WiFi Link 5100 AGN (experimental)" },
    { 0x4235, 0xFFFF, &cfg_5100, "Intel(R) WiFi Link 5300 AGN (experimental)" },
    { 0x4236, 0xFFFF, &cfg_5100, "Intel(R) WiFi Link 5300 AGN (experimental)" },
+   { 0x4237, 0xFFFF, &cfg_5100, "Intel(R) WiFi Link 5100 AGN (experimental)" },
    /* 8000 family (Linux cfg/8000.c: iwl8260_cfg, iwl8265_cfg) */
    { 0x24F3, 0xFFFF, &cfg_8260, "Intel(R) Dual Band Wireless-AC 8260" },
    { 0x24F4, 0xFFFF, &cfg_8260, "Intel(R) Dual Band Wireless-AC 8260" },
