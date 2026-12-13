@@ -69,6 +69,7 @@ SIZE_IS(dvm_txpower_t, 4);
  * found, and as the starting point for adding them (docs/ADDING-A-DEVICE.md). */
 static const iwl_cfg_t cfg_6205 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iwlwifi-6000g2a-6.ucode" };
 static const iwl_cfg_t cfg_6200 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iwlwifi-6000-4.ucode" };   /* 6000 series first generation (Centrino Advanced-N 6200): the pre-TLV firmware file, no temperature offset calibration */
+static const iwl_cfg_t cfg_5100 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iwlwifi-5000-5.ucode" };   /* 5000 series (WiFi Link 5100): the 6000 path, TLV firmware, no temperature offset calibration */
 static const iwl_cfg_t cfg_8260 = { IWL_FAM_8000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-8000C-36.ucode" };
 static const iwl_cfg_t cfg_8265 = { IWL_FAM_8000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-8265-36.ucode" };
 static const iwl_cfg_t cfg_7260 = { IWL_FAM_7000, IWL_NVM,     1, 1, 16384U, "iwlwifi-7260-17.ucode" };   /* the 7265 code path plus the interrupt coalescing work-around (host_int_oper) */
@@ -95,6 +96,7 @@ static const iwl_dev_t g_devs[] = {
    { 0x4239, 0xFFFF, &cfg_6200, "Intel(R) Centrino(R) Advanced-N 6200 AGN (experimental)" },
    { 0x422B, 0xFFFF, &cfg_6200, "Intel(R) Centrino(R) Ultimate-N 6300 AGN (experimental)" },
    { 0x4238, 0xFFFF, &cfg_6200, "Intel(R) Centrino(R) Ultimate-N 6300 AGN (experimental)" },
+   { 0x4232, 0xFFFF, &cfg_5100, "Intel(R) WiFi Link 5100 AGN (experimental)" },
    /* 8000 family (Linux cfg/8000.c: iwl8260_cfg, iwl8265_cfg) */
    { 0x24F3, 0xFFFF, &cfg_8260, "Intel(R) Dual Band Wireless-AC 8260" },
    { 0x24F4, 0xFFFF, &cfg_8260, "Intel(R) Dual Band Wireless-AC 8260" },
@@ -230,7 +232,7 @@ char *hw_fw_alt_name(void)
 
 int hw_dvm_gen1(void)
 {
-   return g_cfg == &cfg_6200;
+   return g_cfg == &cfg_6200 || g_cfg == &cfg_5100;
 }
 
 char *hw_pnvm_name(void)
