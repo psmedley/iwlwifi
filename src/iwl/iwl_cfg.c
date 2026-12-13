@@ -93,6 +93,8 @@ static const iwl_dev_t g_devs[] = {
    { 0x0085, 0xFFFF, &cfg_6205, "Intel(R) Centrino(R) Advanced-N 6205 AGN (experimental)" },
    { 0x422C, 0xFFFF, &cfg_6200, "Intel(R) Centrino(R) Advanced-N 6200 AGN (experimental)" },
    { 0x4239, 0xFFFF, &cfg_6200, "Intel(R) Centrino(R) Advanced-N 6200 AGN (experimental)" },
+   { 0x422B, 0xFFFF, &cfg_6200, "Intel(R) Centrino(R) Ultimate-N 6300 AGN (experimental)" },
+   { 0x4238, 0xFFFF, &cfg_6200, "Intel(R) Centrino(R) Ultimate-N 6300 AGN (experimental)" },
    /* 8000 family (Linux cfg/8000.c: iwl8260_cfg, iwl8265_cfg) */
    { 0x24F3, 0xFFFF, &cfg_8260, "Intel(R) Dual Band Wireless-AC 8260" },
    { 0x24F4, 0xFFFF, &cfg_8260, "Intel(R) Dual Band Wireless-AC 8260" },
