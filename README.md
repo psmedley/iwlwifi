@@ -15,7 +15,7 @@ its assembler (WASM); no IBM DDK is needed.
 >
 > | Adapter | PCI id | Firmware (`bin/firmware/`) | State | Best result so far |
 > |---|---|---|---|---|
-> | Intel Wireless 7265 / 3165 | `8086:095A`, `095B`, `3165`, `3166` | `iwlwifi-7265D-29.ucode` (D step), `iwlwifi-7265-17.ucode` | working on 7265 (ThinkPad X250 `095B`, 5 GHz VHT80 and 2.4 GHz HT20, 2 streams, RX/TX aggregation, WPA2-PSK; boot-time firmware + automatic MAC verified; 3165 not yet tried); uses an ACPI.PSD message-signalled interrupt (MSI) | 5 GHz: 12.2 MB/s down, 10.2 MB/s up, 0 ms ping; 2.4 GHz: 6 MB/s down, 3.5 MB/s up |
+> | Intel Wireless 7265 / 3165 | `8086:095A`, `095B`, `3165`, `3166` | `iwlwifi-7265D-29.ucode` (D step), `iwlwifi-7265-17.ucode` | working on 7265 (ThinkPad X250 and Yoga 14 `095B`, 5 GHz VHT80 and 2.4 GHz HT20, 2 streams, RX/TX aggregation, WPA2-PSK; boot-time firmware + automatic MAC verified; 3165 not yet tried); uses an ACPI.PSD message-signalled interrupt (MSI) | 5 GHz: 12.2 MB/s down, 10.2 MB/s up, 0 ms ping; 2.4 GHz: 6 MB/s down, 3.5 MB/s up |
 > | Intel Wireless-AC 8260 | `8086:24F3` | `iwlwifi-8000C-36.ucode` | working | 10.5-11 MB/s down, 10.7 MB/s up (5 GHz HT40) |
 > | Intel Wireless-AC 8265 / 8275 | `8086:24FD` | `iwlwifi-8265-36.ucode` | working (boot-time firmware + automatic MAC verified; 2.4 GHz HT20: join, WPA2-PSK, transmit aggregation active) | no speeds reported yet |
 > | Intel Wireless-AC 9560 (CNVi) | `8086:A370`, subsystem `4030` | `iwlwifi-9000-pu-b0-jf-b0-46.ucode` | working (boot-time firmware + automatic MAC verified) | **15.4 MB/s down, 14.4 MB/s up** (5 GHz, 80 MHz VHT) |
@@ -25,7 +25,7 @@ its assembler (WASM); no IBM DDK is needed.
 | Intel Centrino Advanced-N 6200 / Ultimate-N 6300 | `8086:422C`, `4239` / `422B`, `4238` | `iwlwifi-6000-4.ucode` | experimental: the 6205 path with the first-generation firmware (old file format, no temperature offset calibration); not yet tried on hardware | - |
 | Intel Centrino Advanced-N 6205 [Taylor Peak] | `8086:0082`, `0085` | `iwlwifi-6000g2a-6.ucode` | written, experimental (`iwldvm` / `iwn` path: OTP/EEPROM, INIT calibration, RXON/ADD_NODE, CCMP PTK/GTK), not yet tried on hardware | - |
 > | Intel Wireless-N/AC 7260 | `8086:08B1`, `08B2` | `iwlwifi-7260-17.ucode` | written (the 7265 code path plus the interrupt coalescing work-around), not yet tried on hardware | - |
-> | Intel Comet Lake PCH-LP CNVi (9461 / 9462 / 9560 / Killer 1550) | `8086:02F0` (Jefferson Peak RF) | `iwlwifi-QuZ-a0-jf-b0-77.ucode` (or `Qu-c0-jf-b0-77`) | written, experimental (QuZ MAC + JF radio; `WRND32$` prints `HWREV`/`RFID` to distinguish JF vs HR), not yet tried on hardware | - |
+> | Intel Comet Lake PCH-LP CNVi (9461 / 9462 / 9560 / Killer 1550) | `8086:02F0` (Jefferson Peak RF) | `iwlwifi-QuZ-a0-jf-b0-77.ucode` (or `Qu-c0-jf-b0-77`) | working, experimental (tester report: ThinkPad T14s Gen 1, UEFI; QuZ MAC + JF radio; `WRND32$` prints `HWREV`/`RFID` to distinguish JF vs HR) | - |
 > | Intel Wi-Fi 6E AX210 | `8086:2725` | `iwlwifi-ty-a0-gf-a0-77.ucode` + `.pnvm` (`so-a0-gf-a0` pair for subdev `0090`) | written, experimental (gen3 transport: IML, `.pnvm`, 64-byte RX desc, `tx_cmd_gen3`), not yet tried on hardware | - |
 > | Intel Wi-Fi 6E AX211 (CNVi) | `8086:51F0`, `51F1`, `54F0`, `7A70`, `7AF0` | `iwlwifi-so-a0-gf-a0-77.ucode` + `iwlwifi-so-a0-gf-a0.pnvm` | written, experimental (gen3 integrated CNVi + IMR support), not yet tried on hardware | - |
 >
