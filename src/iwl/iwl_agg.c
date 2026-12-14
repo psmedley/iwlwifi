@@ -33,6 +33,7 @@ USHORT g_hwtxlk;                                        /* the data queues (defi
 static USHORT g_txa_state, g_txa_win, g_txa_ssn;
 static USHORT g_qsn;                                    /* next QoS sequence number of TID 0                      */
 static UCHAR  g_txa_cfg_idx;
+static UCHAR  g_txa_qon;                                /* the firmware still has the aggregation queue enabled  */
 static ULONG  g_txa_t_offer;
 USHORT g_txa_started, g_txa_stopped, g_txa_cfg_ok, g_txa_cfg_fail, g_txa_bug, g_txa_drain, g_txa_ba, g_txa_resp1;
 USHORT g_txa_ampdu_resp, g_txa_ampdu_frames, g_txa_misalign, g_txa_bad_notif, g_txa_giveup, g_txa_cmd_fail;
@@ -116,6 +117,7 @@ static int capture(USHORT sn)
       g_txa_cmd_fail++;
       return rc;
    }
+   g_txa_qon = 1;
    g_txa_cfg_idx = (UCHAR)g_cmd_last_idx;
    g_txa_ssn = sn;
    g_txa_state = TXA_CFG;
@@ -240,6 +242,18 @@ void txa_reset(void)                                    /* link down: the statio
 {
    USHORT fl;
 
+   if (g_txa_qon && !IWL_IS_GEN2(g_cfg->family) && !IWL_IS_DVM(g_cfg->family) && g_hw_ready) {
+      static scd_txq_cfg_cmd_t c;                       /* Linux iwl_mvm_disable_txq: without it the next ADD_STA of the same station id crashed the firmware (7265) */
+
+      fmemset((UCHAR FAR *)&c, 0, sizeof(c));
+      c.sta_id = STATION_ID;
+      c.tid = 0;
+      c.scd_queue = (UCHAR)iwl_txq_qid(QI_AGG);
+      c.tx_fifo = TX_FIFO_BE;
+      c.enable = 0;
+      iwl_cmd1(CMD_SCD_QUEUE_CFG, (UCHAR FAR *)&c, sizeof(c));
+   }
+   g_txa_qon = 0;
    if (enter(&fl))
       return;
    if (g_txa_state != TXA_IDLE)
