@@ -73,11 +73,10 @@ static const iwl_cfg_t cfg_5100 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iw
 static const iwl_cfg_t cfg_8260 = { IWL_FAM_8000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-8000C-36.ucode" };
 static const iwl_cfg_t cfg_8265 = { IWL_FAM_8000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-8265-36.ucode" };
 static const iwl_cfg_t cfg_7260 = { IWL_FAM_7000, IWL_NVM,     1, 1, 16384U, "iwlwifi-7260-17.ucode" };   /* the 7265 code path plus the interrupt coalescing work-around (host_int_oper) */
-static const iwl_cfg_t cfg_3160 = { IWL_FAM_7000, IWL_NVM,     1, 0, 16384U, "iwlwifi-3160-17.ucode" };
+static const iwl_cfg_t cfg_3160 = { IWL_FAM_7000, IWL_NVM,     1, 1, 16384U, "iwlwifi-3160-17.ucode" };
 static const iwl_cfg_t cfg_7265 = { IWL_FAM_7000, IWL_NVM,     0, 1, 16384U, "iwlwifi-7265D-29.ucode" };
-static const iwl_cfg_t cfg_3168 = { IWL_FAM_7000, IWL_NVM_SDP, 0, 0, 16384U, "iwlwifi-3168-29.ucode" };
+static const iwl_cfg_t cfg_3168 = { IWL_FAM_7000, IWL_NVM_SDP, 0, 1, 16384U, "iwlwifi-3168-29.ucode" };
 static const iwl_cfg_t cfg_9560 = { IWL_FAM_9000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-9000-pu-b0-jf-b0-46.ucode", 1 };   /* CNVi, "Jefferson Peak" radio */
-static const iwl_cfg_t cfg_9560_x = { IWL_FAM_9000, IWL_NVM_EXT, 0, 0, 32768U, "iwlwifi-9000-pu-b0-jf-b0-46.ucode", 1 };
 static const iwl_cfg_t cfg_ax200 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-cc-a0-77.ucode", 0 };   /* firmware 77 (the file Linux 6.x and OpenBSD iwx use); firmware 50 still works: the command layouts follow the versions the file announces */
 static const iwl_cfg_t cfg_ax201_500 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-hr-b0-77.ucode", 1, (char *)0, 0, 1, 0, 500 };     /* CNVi: A0F0, 02F0, 06F0 (Harrison Peak / AX201) */
 static const iwl_cfg_t cfg_cml_quz_jf = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-jf-b0-77.ucode", 1, (char *)0, 0, 1, 0, 500 };    /* CNVi: 02F0, 06F0 (Jefferson Peak / 9461/9462/9560) */
@@ -86,7 +85,7 @@ static const iwl_cfg_t cfg_ax201_12000 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 327
 static const iwl_cfg_t cfg_ax210_ty = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-ty-a0-gf-a0-77.ucode", 0, "iwlwifi-ty-a0-gf-a0.pnvm", 0, 0, 0, 0 };
 static const iwl_cfg_t cfg_ax210_so = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-gf-a0-77.ucode", 0, "iwlwifi-so-a0-gf-a0.pnvm", 0, 0, 0, 0 };
 static const iwl_cfg_t cfg_ax211_imr = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-gf-a0-77.ucode", 1, "iwlwifi-so-a0-gf-a0.pnvm", 1, 2, 1, 12000 };
-static const iwl_cfg_t cfg_9260 = { IWL_FAM_9000, IWL_NVM_EXT, 0, 0, 32768U, "iwlwifi-9260-th-b0-jf-b0-46.ucode" };
+static const iwl_cfg_t cfg_9260 = { IWL_FAM_9000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-9260-th-b0-jf-b0-46.ucode" };
 
 static const iwl_dev_t g_devs[] = {
    /* 6000 family (iwldvm / iwn: Centrino Advanced-N 6205 Taylor Peak) */
@@ -109,15 +108,15 @@ static const iwl_dev_t g_devs[] = {
    /* 7000 family: not driven yet (firmware download without CPU2, NVM layout, 7260 coalescing work-around) */
    { 0x08B1, 0xFFFF, &cfg_7260, "Intel(R) Wireless-N/AC 7260 (experimental)" },
    { 0x08B2, 0xFFFF, &cfg_7260, "Intel(R) Wireless-N/AC 7260 (experimental)" },
-   { 0x08B3, 0xFFFF, &cfg_3160, "Intel(R) Wireless 3160 (not supported yet)" },
-   { 0x08B4, 0xFFFF, &cfg_3160, "Intel(R) Wireless 3160 (not supported yet)" },
+   { 0x08B3, 0xFFFF, &cfg_3160, "Intel(R) Wireless 3160 (experimental)" },
+   { 0x08B4, 0xFFFF, &cfg_3160, "Intel(R) Wireless 3160 (experimental)" },
    { 0x095A, 0xFFFF, &cfg_7265, "Intel(R) Wireless 7265 (experimental)" },
    { 0x095B, 0xFFFF, &cfg_7265, "Intel(R) Wireless 7265 (experimental)" },
    { 0x3165, 0xFFFF, &cfg_7265, "Intel(R) Wireless 3165 (experimental)" },
    { 0x3166, 0xFFFF, &cfg_7265, "Intel(R) Wireless 3165 (experimental)" },
-   { 0x24FB, 0xFFFF, &cfg_3168, "Intel(R) Wireless 3168 (not supported yet)" },
+   { 0x24FB, 0xFFFF, &cfg_3168, "Intel(R) Wireless 3168 (experimental)" },
    /* 9000 family: not driven yet (multi-queue receive) */
-   { 0x2526, 0xFFFF, &cfg_9260, "Intel(R) Wireless-AC 9260 (not supported yet)" },
+   { 0x2526, 0xFFFF, &cfg_9260, "Intel(R) Wireless-AC 9260 (experimental)" },
    /* 22000 / AX210 families */
    { 0x2723, 0xFFFF, &cfg_ax200, "Intel(R) Wi-Fi 6 AX200 (scan only)" },
    { 0xA0F0, 0xFFFF, &cfg_ax201_500, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
