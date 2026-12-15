@@ -478,6 +478,15 @@ static USHORT dvm_rxchain_val(USHORT force)
    return rc;
 }
 
+/* Linux iwlagn_send_lq: the dual-stream mask is the other antennas; with only one transmit antenna (WiFi Link 5100)
+ * it is ANT_AB, a mask of one antenna made the 5000-series firmware stop at the link-quality command. */
+static UCHAR dvm_dual_ant(UCHAR first)
+{
+   UCHAR d = (UCHAR)(g_dvm_txmask & 7 & ~first);
+
+   return d ? d : (UCHAR)3;
+}
+
 static int dvm_add_bcast_node(USHORT is_5g)
 {
    static dvm_node_t n;
@@ -493,7 +502,7 @@ static int dvm_add_bcast_node(USHORT is_5g)
    fmemset((UCHAR FAR *)&lq, 0, sizeof(lq));
    lq.id = DVM_STA_BCAST;
    lq.antmsk_1stream = txant;
-   lq.antmsk_2stream = (UCHAR)(g_dvm_txmask & 7);
+   lq.antmsk_2stream = dvm_dual_ant(txant);
    lq.ampdu_max = 1;
    lq.ampdu_threshold = 3;
    lq.ampdu_limit = 4000;
@@ -642,7 +651,7 @@ int iwl6_up(void)
    dvm_step(0x24);
    if (dvm_config())
       return -1;
-   g_hw_nss = (UCHAR)(g_dvm_nrx >= 2 ? 2 : 1);
+   g_hw_nss = (UCHAR)(g_dvm_nrx >= 2 && g_dvm_ntx >= 2 ? 2 : 1);   /* two streams need two transmit chains (the 5100 has one) */
    dvm_step(0x64);
    g_hw_ready = 1;
    tstr("[iwl6: 6205 ready, firmware "); tstr(g_fw.version); tstr("]"); tnl();
@@ -901,7 +910,7 @@ static int dvm_set_bss_lq(void)
    fmemset((UCHAR FAR *)&lq, 0, sizeof(lq));
    lq.id = DVM_STA_BSS;
    lq.antmsk_1stream = txant;
-   lq.antmsk_2stream = (UCHAR)(g_dvm_txmask & 7);
+   lq.antmsk_2stream = dvm_dual_ant(txant);
    lq.ampdu_max = 1;                              /* non-aggregated TX                                      */
    lq.ampdu_threshold = 3;
    lq.ampdu_limit = 4000;
