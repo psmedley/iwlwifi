@@ -653,6 +653,7 @@ int iwl6_up(void)
       return -1;
    g_hw_nss = (UCHAR)(g_dvm_nrx >= 2 && g_dvm_ntx >= 2 ? 2 : 1);   /* two streams need two transmit chains (the 5100 has one) */
    dvm_step(0x64);
+   iwl_wr(0x094UL, 0x00000060UL);                /* CSR_LED_REG: indicator light on (Linux iwl_led_enable) */
    g_hw_ready = 1;
    tstr("[iwl6: 6205 ready, firmware "); tstr(g_fw.version); tstr("]"); tnl();
    return 0;

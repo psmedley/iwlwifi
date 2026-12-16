@@ -1265,8 +1265,16 @@ USHORT g_errlog_ok, g_uerrlog_ok;
 
 static void clog(USHORT id, int rc, ULONG info)
 {
-   clog_t *c = &g_clog[g_clog_n % CLOG_N];
+   static UCHAR frozen;                           /* keep the commands up to and including the first failure (the later ones are all time-outs of a stopped firmware) */
+   clog_t *c;
 
+   if (!g_fw_error)
+      frozen = 0;
+   if (frozen)
+      return;
+   if (rc != 0 && g_fw_error)
+      frozen = 1;
+   c = &g_clog[g_clog_n % CLOG_N];
    c->id = id;
    c->rc = (short)rc;
    c->info = info;
