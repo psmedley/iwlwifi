@@ -435,6 +435,33 @@ static int dvm_set_txpower(void)
    return iwl_cmd1(DVM_CMD_TXPOWER_DBM, (UCHAR FAR *)&c, sizeof(c));
 }
 
+/* Receiver sensitivity (Linux dvm/calib.c iwl_sensitivity_write, the legacy table of the 5000 series; the defaults are
+ * iwl5000_sensitivity). The first-generation firmware does not tune this itself; sent as the WORK table. */
+static int dvm_send_sensitivity(void)
+{
+   static UCHAR c[24];
+   static const USHORT tbl[11] = {
+      100,        /* 0  min energy CCK detect (nrg_th_cck)          */
+      100,        /* 1  min energy OFDM detect (nrg_th_ofdm)        */
+      105,        /* 2  auto corr 32 x1 (ofdm_x1 min)               */
+      220,        /* 3  auto corr 32 x1 mrc                          */
+      400,        /* 4  auto corr 40 x4 mrc (cck mrc max)           */
+      90,         /* 5  auto corr 32 x4 (ofdm min)                   */
+      170,        /* 6  auto corr 32 x4 mrc                          */
+      190,        /* 7  barker corr                                   */
+      390,        /* 8  barker corr mrc                               */
+      200,        /* 9  auto corr 40 x4 (cck max)                    */
+      62          /* 10 OFDM energy threshold in (nrg_th_cca)        */
+   };
+   USHORT i;
+
+   fmemset((UCHAR FAR *)c, 0, sizeof(c));
+   put16((UCHAR FAR *)c, 1U);                     /* SENSITIVITY_CMD_CONTROL_WORK_TABLE                     */
+   for (i = 0; i < 11; i++)
+      put16((UCHAR FAR *)c + 2 + 2 * i, tbl[i]);
+   return iwl_cmd1(DVM_CMD_SENSITIVITY, (UCHAR FAR *)c, sizeof(c));
+}
+
 static int dvm_send_btcoex(void)
 {
    static dvm_btcoex_t c;
@@ -558,6 +585,8 @@ static int dvm_config(void)
       return dvm_fail("6205: broadcast node failed", 0UL);
    if (dvm_set_txpower())
       return dvm_fail("6205: TXPOWER_DBM failed", 0UL);
+   if (hw_dvm_gen1() && dvm_send_sensitivity())
+      tstr("[iwl6: sensitivity command refused]");
    if (dvm_set_critical_temp())
       tstr("[iwl6: critical temp command refused]");
    if (dvm_set_ps_cam())
@@ -975,6 +1004,8 @@ int iwl6_join_complete(void)
    rxon_set_ht40();
    if (dvm_send_rxon())
       return -2;
+   if (hw_dvm_gen1() && dvm_send_sensitivity())
+      tstr("[iwl6: sensitivity command refused]");
    if (dvm_set_txpower())
       return -3;
 

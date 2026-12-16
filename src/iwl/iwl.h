@@ -1093,6 +1093,7 @@ extern ULONG  g_tx_last_rate;
 #define DVM_CMD_SET_POWER_MODE          0x77
 #define DVM_CMD_SCAN                    0x80
 #define DVM_CMD_TXPOWER_DBM             0x95
+#define DVM_CMD_SENSITIVITY             0xA8
 #define DVM_CMD_TX_ANT_CONFIG           0x98
 #define DVM_CMD_BT_COEX                 0x9B
 #define DVM_CMD_SET_CRITICAL_TEMP       0xA4
