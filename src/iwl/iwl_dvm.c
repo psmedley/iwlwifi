@@ -973,13 +973,34 @@ static int dvm_set_bss_lq(void)
    return iwl_cmd1(DVM_CMD_LINK_QUALITY, (UCHAR FAR *)&lq, sizeof(lq));
 }
 
+static int dvm_add_bss_node(void)
+{
+   static dvm_node_t n;
+
+   fmemset((UCHAR FAR *)&n, 0, sizeof(n));
+   fmemcpy((UCHAR FAR *)n.macaddr, (UCHAR FAR *)g_jbssid, 6);
+   n.id = DVM_STA_BSS;
+   if (g_jht) {
+      n.htmask = (0x03UL << 19) | (0x07UL << 23);
+      n.htflags = (((ULONG)(g_ampdu_par & 3) << 19) | ((ULONG)((g_ampdu_par >> 2) & 7) << 23));
+      if (g_j40)
+         n.htflags |= (1UL << 21);
+   }
+   if (iwl_cmd1(DVM_CMD_ADD_NODE, (UCHAR FAR *)&n, sizeof(n)))
+      return -4;
+   g_dvm_sta_on = 1;
+   if (dvm_set_bss_lq())
+      return -5;
+   return 0;
+}
+
 int iwl6_join_complete(void)
 {
    static dvm_timing_t tm;
-   static dvm_node_t   n;
    USHORT bint = g_jbcn ? g_jbcn : 100;
    ULONG  b_us = (ULONG)bint * 1024UL;
    USHORT is_5g = (USHORT)(g_jch > 14);
+   int    early = hw_dvm_gen1();                  /* the older firmware wants the AP's station before the associating RXON (Linux adds it at authentication) */
 
    fmemset((UCHAR FAR *)&tm, 0, sizeof(tm));
    if (g_jnet) {
@@ -992,6 +1013,8 @@ int iwl6_join_complete(void)
    if (iwl_cmd1(DVM_CMD_TIMING, (UCHAR FAR *)&tm, sizeof(tm)))
       return -1;
 
+   if (early && dvm_add_bss_node())
+      return -4;
    g_rxon.associd = (USHORT)(g_jaid & 0x3FFFU);
    g_rxon.flags &= ~(DVM_RXON_SHSLOT | DVM_RXON_SHPREAMBLE);
    if (g_jcaps & 0x0400U)
@@ -1009,20 +1032,8 @@ int iwl6_join_complete(void)
    if (dvm_set_txpower())
       return -3;
 
-   fmemset((UCHAR FAR *)&n, 0, sizeof(n));
-   fmemcpy((UCHAR FAR *)n.macaddr, (UCHAR FAR *)g_jbssid, 6);
-   n.id = DVM_STA_BSS;
-   if (g_jht) {
-      n.htmask = (0x03UL << 19) | (0x07UL << 23);
-      n.htflags = (((ULONG)(g_ampdu_par & 3) << 19) | ((ULONG)((g_ampdu_par >> 2) & 7) << 23));
-      if (g_j40)
-         n.htflags |= (1UL << 21);
-   }
-   if (iwl_cmd1(DVM_CMD_ADD_NODE, (UCHAR FAR *)&n, sizeof(n)))
+   if (!early && dvm_add_bss_node())
       return -4;
-   g_dvm_sta_on = 1;
-   if (dvm_set_bss_lq())
-      return -5;
    g_dvm_assoc = 1;
    return 0;
 }
