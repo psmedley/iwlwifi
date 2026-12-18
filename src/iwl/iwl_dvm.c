@@ -73,6 +73,7 @@ static USHORT g_dvm_rfcfg, g_dvm_temp;
 static ULONG  g_dvm_crystal;
 static UCHAR  g_dvm_txmask = 3, g_dvm_rxmask = 3;
 static UCHAR  g_dvm_ntx = 2, g_dvm_nrx = 2;
+UCHAR g_dvmjoin;                                /* PROTOCOL.INI DVMJOIN: 1 no CTS-to-self, 2 timing after the RXON, 3 forced RX chain, 4 RXON without the associated state */
 
 static UCHAR  g_cal_buf[DVM_CAL_SLOTS][DVM_CAL_MAX];
 static USHORT g_cal_len[DVM_CAL_SLOTS];
@@ -1010,7 +1011,7 @@ int iwl6_join_complete(void)
    tm.bintval = bint;
    tm.lintval = 10;
    tm.binitval = b_us - (tm.tstamp_lo % b_us);
-   if (iwl_cmd1(DVM_CMD_TIMING, (UCHAR FAR *)&tm, sizeof(tm)))
+   if (g_dvmjoin != 2 && iwl_cmd1(DVM_CMD_TIMING, (UCHAR FAR *)&tm, sizeof(tm)))
       return -1;
 
    if (early && dvm_add_bss_node())
@@ -1021,12 +1022,21 @@ int iwl6_join_complete(void)
       g_rxon.flags |= DVM_RXON_SHSLOT;
    if (g_jcaps & 0x0020U)
       g_rxon.flags |= DVM_RXON_SHPREAMBLE;
-   g_rxon.filter |= DVM_FILTER_BSS;
+   if (g_dvmjoin != 4)
+      g_rxon.filter |= DVM_FILTER_BSS;
+   else
+      g_rxon.associd = 0;
+   if (g_dvmjoin == 1)
+      g_rxon.flags &= ~DVM_RXON_CTS_TO_SELF;
+   if (g_dvmjoin == 3)
+      g_rxon.rxchain = dvm_rxchain_val(1);
    g_rxon.cck_mask = (UCHAR)(is_5g ? 0 : 0x0F);
    g_rxon.ofdm_mask = 0x15;
    rxon_set_ht40();
    if (dvm_send_rxon())
       return -2;
+   if (g_dvmjoin == 2 && iwl_cmd1(DVM_CMD_TIMING, (UCHAR FAR *)&tm, sizeof(tm)))
+      return -1;
    if (hw_dvm_gen1() && dvm_send_sensitivity())
       tstr("[iwl6: sensitivity command refused]");
    if (dvm_set_txpower())
@@ -1198,7 +1208,7 @@ int iwl6_data_tx(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHO
 
 void iwl6_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), void (*nl)(void))
 {
-   ps("DVM6000 otp="); ph(g_dvm_otp, 1); ps(" rfcfg="); ph(g_dvm_rfcfg, 4);
+   ps("DVM6000 dvmjoin="); ph(g_dvmjoin, 1); ps(" otp="); ph(g_dvm_otp, 1); ps(" rfcfg="); ph(g_dvm_rfcfg, 4);
    ps(" cal="); ph(g_cal_len[0], 3); ps("/"); ph(g_cal_len[1], 3); ps("/"); ph(g_cal_len[2], 3);
    ps(" crystal="); ph(g_dvm_crystal, 8); ps(" temp="); ph(g_dvm_temp, 4);
    ps(" chan="); ph(g_rxon.chan, 2); nl();

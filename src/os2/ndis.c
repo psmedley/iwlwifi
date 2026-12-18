@@ -610,6 +610,12 @@ static void pi_line(char *l)
          g_rxch = (UCHAR)(*v - '0');
          return;
       }
+      if (eqn(k, (USHORT)(e - k), "dvmjoin")) {          /* 6000/5000 series: variants of the associating RXON (diagnostic) */
+         extern UCHAR g_dvmjoin;
+         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
+         g_dvmjoin = (UCHAR)(*v - '0');
+         return;
+      }
       if (eqn(k, (USHORT)(e - k), "teoff")) {
          extern UCHAR g_teoff;
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
