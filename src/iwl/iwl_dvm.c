@@ -73,7 +73,7 @@ static USHORT g_dvm_rfcfg, g_dvm_temp;
 static ULONG  g_dvm_crystal;
 static UCHAR  g_dvm_txmask = 3, g_dvm_rxmask = 3;
 static UCHAR  g_dvm_ntx = 2, g_dvm_nrx = 2;
-UCHAR g_dvmjoin;                                /* PROTOCOL.INI DVMJOIN: 1 no CTS-to-self, 2 timing after the RXON, 3 forced RX chain, 4 RXON without the associated state */
+UCHAR g_dvmjoin;                                /* PROTOCOL.INI DVMJOIN: 1 no CTS-to-self, 2 timing after the RXON, 3 forced RX chain, 4 RXON without the associated state, 5 AID only, 6 ASSOC bit only, 7 associated plus beacon-aware */
 
 static UCHAR  g_cal_buf[DVM_CAL_SLOTS][DVM_CAL_MAX];
 static USHORT g_cal_len[DVM_CAL_SLOTS];
@@ -1022,10 +1022,14 @@ int iwl6_join_complete(void)
       g_rxon.flags |= DVM_RXON_SHSLOT;
    if (g_jcaps & 0x0020U)
       g_rxon.flags |= DVM_RXON_SHPREAMBLE;
-   if (g_dvmjoin != 4)
-      g_rxon.filter |= DVM_FILTER_BSS;
+   if (g_dvmjoin == 4 || g_dvmjoin == 5)            /* 4: no associated state at all, 5: the AID but no ASSOC filter bit */
+      g_rxon.filter &= ~DVM_FILTER_BSS;
    else
+      g_rxon.filter |= DVM_FILTER_BSS;
+   if (g_dvmjoin == 4 || g_dvmjoin == 6)            /* 6: the ASSOC filter bit but AID 0 */
       g_rxon.associd = 0;
+   if (g_dvmjoin == 7)                              /* 7: associated, plus beacon-aware */
+      g_rxon.filter |= DVM_FILTER_BEACON;
    if (g_dvmjoin == 1)
       g_rxon.flags &= ~DVM_RXON_CTS_TO_SELF;
    if (g_dvmjoin == 3)
