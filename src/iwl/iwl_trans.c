@@ -716,6 +716,8 @@ static int apm_init(void)
    iwl_set(CSR_GIO_REG, CSR_GIO_REG_VAL_L0S_DISABLED);
    if (IWL_IS_GEN2(g_cfg->family))                /* bisr_workaround: the TOP FSM may still be in the previous reset */
       dd_msleep(2);
+   if (hw_dvm_pll())
+      iwl_set(0x20CUL, 0x00880300UL);             /* CSR_ANA_PLL_CFG, 5000 series (Linux pll_cfg_val)        */
    iwl_set(CSR_GP_CNTRL, CSR_GP_CNTRL_REG_FLAG_INIT_DONE);
    if (g_cfg->family == IWL_FAM_8000)
       dd_iodelay(2);

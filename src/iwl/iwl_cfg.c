@@ -237,6 +237,28 @@ int hw_dvm_gen1(void)
    return g_cfg == &cfg_6200 || g_cfg == &cfg_5100;
 }
 
+/* The EEPROM antenna masks of these cards are known to be wrong; Linux (cfg/5000.c, cfg/6000.c) and OpenBSD override them. */
+int hw_dvm_ant_override(UCHAR *tx, UCHAR *rx)
+{
+   char *n = g_devname;
+   USHORT i;
+
+   if (!g_cfg || (g_cfg != &cfg_5100 && g_cfg != &cfg_6200))
+      return 0;
+   for (i = 0; n[i] && n[i + 1] && n[i + 2] && n[i + 3]; i++) {
+      if (n[i] == '5' && n[i + 1] == '1' && n[i + 2] == '0' && n[i + 3] == '0') { *tx = 2; *rx = 3; return 1; }   /* 5100: TX chain B only */
+      if (n[i] == '5' && n[i + 1] == '3' && n[i + 2] == '0' && n[i + 3] == '0') { *tx = 7; *rx = 7; return 1; }
+      if (n[i] == '6' && n[i + 1] == '2' && n[i + 2] == '0' && n[i + 3] == '0') { *tx = 6; *rx = 6; return 1; }
+      if (n[i] == '6' && n[i + 1] == '3' && n[i + 2] == '0' && n[i + 3] == '0') { *tx = 7; *rx = 7; return 1; }
+   }
+   return 0;
+}
+
+int hw_dvm_pll(void)                              /* 5000 series: CSR_ANA_PLL_CFG must be set (Linux pll_cfg_val) */
+{
+   return g_cfg == &cfg_5100;
+}
+
 char *hw_pnvm_name(void)
 {
    return g_cfg ? g_cfg->pnvm : (char *)0;

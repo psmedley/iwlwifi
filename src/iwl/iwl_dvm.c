@@ -64,7 +64,7 @@
 #define DVM_RFLAG_HT40          0x08
 #define DVM_RFLAG_ANT(x)        ((UCHAR)(((x) & 7) << 6))
 
-#define DVM_CAL_SLOTS           3
+#define DVM_CAL_SLOTS           5
 #define DVM_CAL_MAX             1536
 
 /* ---- module state ---------------------------------------------------------------------------------------- */
@@ -227,6 +227,7 @@ static int dvm_read_eeprom(void)
    g_dvm_rxmask = (UCHAR)((g_dvm_rfcfg >> 12) & 0x07);
    if (!g_dvm_txmask) g_dvm_txmask = 3;
    if (!g_dvm_rxmask) g_dvm_rxmask = 3;
+   hw_dvm_ant_override(&g_dvm_txmask, &g_dvm_rxmask);
    g_dvm_ntx = (UCHAR)popcnt3(g_dvm_txmask);
    g_dvm_nrx = (UCHAR)popcnt3(g_dvm_rxmask);
    g_nvm_tx_ant = g_dvm_txmask;
@@ -714,7 +715,7 @@ void iwl6_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
       break;
    case DVM_NOTIF_CALIB_RESULT:
       if (len >= 4 && len <= DVM_CAL_MAX) {
-         int slot = (p[0] == 9) ? 0 : (p[0] == 11) ? 1 : (p[0] == 16) ? 2 : -1;
+         int slot = (p[0] == 9) ? 0 : (p[0] == 11) ? 1 : (p[0] == 16) ? 2 : (p[0] == 17) ? 3 : (p[0] == 8) ? 4 : -1;
 
          if (slot >= 0) {
             fmemcpy((UCHAR FAR *)g_cal_buf[slot], p, len);
@@ -999,9 +1000,9 @@ static int dvm_add_bss_node(void)
 static int dvm_send_qos(void)
 {
    static ULONG q[9];
-   static const USHORT cwmin[4] = { 3, 7, 15, 15 }, cwmax[4] = { 7, 15, 1023, 1023 };
-   static const UCHAR  aifs[4] = { 2, 2, 3, 7 };
-   static const USHORT txop[4] = { 47, 94, 0, 0 };           /* AC order VO, VI, BE, BK; units of 32 us */
+   static const USHORT cwmin[4] = { 15, 15, 7, 3 }, cwmax[4] = { 1023, 1023, 15, 7 };
+   static const UCHAR  aifs[4] = { 7, 3, 2, 2 };
+   static const USHORT txop[4] = { 0, 0, 3008, 1504 };       /* AC order BK, BE, VI, VO (Linux q = 3 - queue); microseconds */
    USHORT i;
 
    fmemset((UCHAR FAR *)q, 0, sizeof(q));
@@ -1011,6 +1012,22 @@ static int dvm_send_qos(void)
       q[2 + 2 * i] = (ULONG)aifs[i] | ((ULONG)txop[i] << 16);
    }
    return iwl_cmd1(0x13, (UCHAR FAR *)q, 36);
+}
+
+static ULONG tsf_mod(ULONG hi, ULONG lo, ULONG m)   /* (hi:lo) mod m, m < 2^31 */
+{
+   ULONG  r = hi % m;
+   USHORT i;
+
+   for (i = 0; i < 32; i++) {
+      ULONG top = r >> 31;
+
+      r = (r << 1) | (lo >> 31);
+      lo <<= 1;
+      if (top || r >= m)
+         r -= m;
+   }
+   return r;
 }
 
 int iwl6_join_complete(void)
@@ -1029,7 +1046,7 @@ int iwl6_join_complete(void)
    tm.bintval = bint;
    tm.lintval = 10;
    tm.rsvd = (USHORT)(g_jdtim ? (g_jdtim & 0xFF) : 1);   /* low byte = dtim_period: the firmware divides by it once the associated state is on, so 0 crashed it */
-   tm.binitval = b_us - (tm.tstamp_lo % b_us);
+   tm.binitval = b_us - tsf_mod(tm.tstamp_hi, tm.tstamp_lo, b_us);
    if (g_dvmjoin != 2 && g_dvmjoin != 12 && iwl_cmd1(DVM_CMD_TIMING, (UCHAR FAR *)&tm, sizeof(tm)))
       return -1;
 
@@ -1043,6 +1060,8 @@ int iwl6_join_complete(void)
       g_rxon.flags |= DVM_RXON_SHSLOT;
    if (g_jcaps & 0x0020U)
       g_rxon.flags |= DVM_RXON_SHPREAMBLE;
+   if (is_5g)
+      g_rxon.flags |= DVM_RXON_SHSLOT;             /* 5 GHz always uses the short slot (Linux iwl_check_rxon_cmd) */
    if (g_dvmjoin == 4 || g_dvmjoin == 5)            /* 4: no associated state at all, 5: the AID but no ASSOC filter bit */
       g_rxon.filter &= ~DVM_FILTER_BSS;
    else
@@ -1083,6 +1102,16 @@ int iwl6_join_complete(void)
       return -1;
    if (hw_dvm_gen1() && dvm_send_sensitivity())
       tstr("[iwl6: sensitivity command refused]");
+   if (hw_dvm_pll()) {                              /* 5000 series: reset the chain noise gain (OpenBSD iwn5000_init_gains) */
+      static UCHAR ng[8];
+
+      fmemset((UCHAR FAR *)ng, 0, sizeof(ng));
+      ng[0] = 18;
+      ng[2] = 1;
+      ng[3] = 1;
+      if (iwl_cmd1(DVM_CMD_PHY_CALIB, (UCHAR FAR *)ng, sizeof(ng)))
+         tstr("[iwl6: noise gain reset refused]");
+   }
    if (dvm_set_txpower())
       return -3;
 
@@ -1262,7 +1291,7 @@ void iwl6_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), v
       nl();
    }
    ps("DVM6000 dvmjoin="); ph(g_dvmjoin, 1); ps(" otp="); ph(g_dvm_otp, 1); ps(" rfcfg="); ph(g_dvm_rfcfg, 4);
-   ps(" cal="); ph(g_cal_len[0], 3); ps("/"); ph(g_cal_len[1], 3); ps("/"); ph(g_cal_len[2], 3);
+   ps(" cal="); ph(g_cal_len[0], 3); ps("/"); ph(g_cal_len[1], 3); ps("/"); ph(g_cal_len[2], 3); ps(" tx_iq_perd/dc="); ph(g_cal_len[3], 3); ps("/"); ph(g_cal_len[4], 3);
    ps(" crystal="); ph(g_dvm_crystal, 8); ps(" temp="); ph(g_dvm_temp, 4);
    ps(" chan="); ph(g_rxon.chan, 2); nl();
 }

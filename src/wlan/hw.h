@@ -21,6 +21,8 @@ int    hw_pci_match(USHORT ven, USHORT dev, USHORT subven, USHORT subdev); /* IN
 char  *hw_name(void);                           /* the adapter's name (after a match)                        */
 char  *hw_fw_name(void);                        /* the firmware file the device needs                        */
 char  *hw_fw_alt_name(void);                    /* fallback firmware file name, or NULL if none              */
+int    hw_dvm_ant_override(UCHAR *tx, UCHAR *rx);
+int    hw_dvm_pll(void);
 int    hw_dvm_gen1(void);                       /* first-generation 6000 (6200/6300): no temperature offset calibration */
 char  *hw_pnvm_name(void);                      /* external PNVM file (AX210/AX211), or NULL if none         */
 int    hw_fw_is_mine(UCHAR FAR *head, USHORT n);   /* the first bytes of a file written to the device: 1 = firmware */
