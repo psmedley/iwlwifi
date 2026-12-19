@@ -573,7 +573,7 @@ static int dvm_config(void)
    fmemcpy((UCHAR FAR *)g_rxon.wlap, (UCHAR FAR *)g_mymac, 6);
    g_rxon.mode = DVM_MODE_STA;
    g_rxon.chan = ch;
-   g_rxon.flags = DVM_RXON_TSF | DVM_RXON_CTS_TO_SELF | (is_5g ? 0UL : (DVM_RXON_AUTO | DVM_RXON_24GHZ));
+   g_rxon.flags = DVM_RXON_TSF | DVM_RXON_CTS_TO_SELF | (is_5g ? DVM_RXON_SHSLOT : (DVM_RXON_AUTO | DVM_RXON_24GHZ));
    g_rxon.filter = DVM_FILTER_MULTICAST;
    g_rxon.cck_mask = (UCHAR)(is_5g ? 0 : 0x0F);
    g_rxon.ofdm_mask = 0xFF;
@@ -909,7 +909,7 @@ int iwl6_join_prepare(struct net_s *n)
    fmemcpy((UCHAR FAR *)g_rxon.bssid, (UCHAR FAR *)n->bssid, 6);
    g_rxon.chan = n->ch;
    g_rxon.associd = 0;
-   g_rxon.flags = DVM_RXON_TSF | DVM_RXON_CTS_TO_SELF | (is_5g ? 0UL : (DVM_RXON_AUTO | DVM_RXON_24GHZ));
+   g_rxon.flags = DVM_RXON_TSF | DVM_RXON_CTS_TO_SELF | (is_5g ? DVM_RXON_SHSLOT : (DVM_RXON_AUTO | DVM_RXON_24GHZ));
    g_rxon.filter = DVM_FILTER_MULTICAST;
    g_rxon.cck_mask = (UCHAR)(is_5g ? 0 : 0x0F);
    g_rxon.ofdm_mask = 0x15;
@@ -1103,7 +1103,7 @@ int iwl6_join_complete(void)
    if (hw_dvm_gen1() && dvm_send_sensitivity())
       tstr("[iwl6: sensitivity command refused]");
    if (hw_dvm_pll()) {                              /* 5000 series: reset the chain noise gain (OpenBSD iwn5000_init_gains) */
-      static UCHAR ng[8];
+      static UCHAR ng[4];
 
       fmemset((UCHAR FAR *)ng, 0, sizeof(ng));
       ng[0] = 18;
@@ -1133,7 +1133,7 @@ void iwl6_leave(void)
    fmemset((UCHAR FAR *)g_rxon.bssid, 0, 6);
    g_rxon.associd = 0;
    g_rxon.filter = DVM_FILTER_MULTICAST;
-   g_rxon.flags = DVM_RXON_TSF | DVM_RXON_CTS_TO_SELF | (is_5g ? 0UL : (DVM_RXON_AUTO | DVM_RXON_24GHZ));
+   g_rxon.flags = DVM_RXON_TSF | DVM_RXON_CTS_TO_SELF | (is_5g ? DVM_RXON_SHSLOT : (DVM_RXON_AUTO | DVM_RXON_24GHZ));
    dvm_send_rxon();
    dvm_add_bcast_node(is_5g);
 }
