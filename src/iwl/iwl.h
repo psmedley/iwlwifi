@@ -15,12 +15,14 @@
 /* =================================================================================================== */
 /* Device families and the device table (iwl_cfg.c)                                                   */
 /* =================================================================================================== */
-#define IWL_FAM_6000    0                       /* 6205 (iwldvm / iwn: OTP/EEPROM, RXON, ADD_NODE)        */
-#define IWL_FAM_7000    1                       /* 7260, 3160, 7265, 3165, 3168                         */
-#define IWL_FAM_8000    2                       /* 8260, 8265, 4165                                     */
-#define IWL_FAM_9000    3                       /* 9260, 9461, 9462, 9560                               */
-#define IWL_FAM_22000   4                       /* AX200 (gen2 transport: context information, TFH descriptors) */
-#define IWL_FAM_AX210   5                       /* AX210 / AX211 (gen3 context info, IML, PNVM, tx_cmd_gen3)    */
+#define IWL_FAM_3945    0                       /* 3945ABG (iwl3945 / wpi: BSM boot, plain EEPROM, RXON) */
+#define IWL_FAM_6000    1                       /* 6205 / 6200 / 5100 (iwldvm / iwn: OTP/EEPROM, RXON, ADD_NODE) */
+#define IWL_FAM_7000    2                       /* 7260, 3160, 7265, 3165, 3168                         */
+#define IWL_FAM_8000    3                       /* 8260, 8265, 4165                                     */
+#define IWL_FAM_9000    4                       /* 9260, 9461, 9462, 9560                               */
+#define IWL_FAM_22000   5                       /* AX200 (gen2 transport: context information, TFH descriptors) */
+#define IWL_FAM_AX210   6                       /* AX210 / AX211 (gen3 context info, IML, PNVM, tx_cmd_gen3)    */
+#define IWL_IS_3945(f)  ((f) == IWL_FAM_3945)
 #define IWL_IS_DVM(f)   ((f) == IWL_FAM_6000)
 #define IWL_IS_GEN2(f)  ((f) >= IWL_FAM_22000)
 #define IWL_IS_AX210(f) ((f) >= IWL_FAM_AX210)
@@ -387,6 +389,7 @@ typedef struct {
    ULONG   major;
    ULONG   iml_off, iml_len;                    /* AX210 image loader (TLV 52) offset & length in g_fwblob */
    ULONG   pnvm_off, pnvm_len;                  /* embedded PNVM (TLV 74) offset & length in g_fwblob      */
+   ULONG   boot_off, boot_len;                  /* 3945ABG BSM bootcode section offset & length in g_fwblob */
 } fwinfo_t;
 extern fwinfo_t g_fw;
 /* Command versions announced by the firmware (TLV CMD_VERSIONS) for the commands whose layout changed between firmware 50 and 77. */
@@ -1356,5 +1359,26 @@ int    iwl6_key_clear(USHORT pairwise, UCHAR idx);
 int    iwl6_mgmt_tx(UCHAR FAR *f, USHORT len);
 int    iwl6_data_tx(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT flags);
 void   iwl6_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), void (*nl)(void));
+
+/* =================================================================================================== */
+/* Intel PRO/Wireless 3945ABG back end (iwl_3945.c)                                                    */
+/* =================================================================================================== */
+int    iwl39_up(void);
+void   iwl39_down(void);
+USHORT iwl39_irq(void);
+USHORT iwl39_pending(void);
+ULONG  iwl39_work(void);
+void   iwl39_service(void);
+void   iwl39_hook(void);
+void   iwl39_attach_irq_deferred(void);
+int    iwl39_scan(void);
+int    iwl39_join_prepare(struct net_s *n);
+int    iwl39_join_complete(void);
+void   iwl39_leave(void);
+int    iwl39_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx);
+int    iwl39_key_clear(USHORT pairwise, UCHAR idx);
+int    iwl39_mgmt_tx(UCHAR FAR *f, USHORT len);
+int    iwl39_data_tx(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT flags);
+void   iwl39_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), void (*nl)(void));
 
 #endif

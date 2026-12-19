@@ -402,6 +402,8 @@ USHORT hw_irq(void)
 {
    ULONG r;
 
+   if (g_cfg && IWL_IS_3945(g_cfg->family))
+      return iwl39_irq();
    if (!g_trans_on)
       return 0;
    r = iwl_rd(CSR_INT);
@@ -595,6 +597,8 @@ static void service_once(void)
 /* A number that changes whenever a service pass had something to do (interrupt causes or received frames). */
 ULONG hw_work(void)
 {
+   if (g_cfg && IWL_IS_3945(g_cfg->family))
+      return iwl39_work();
    return ((ULONG)g_svc_work << 16) | g_rx_pkts;
 }
 
@@ -603,6 +607,8 @@ USHORT hw_pending(void)
 {
    ULONG r;
 
+   if (g_cfg && IWL_IS_3945(g_cfg->family))
+      return iwl39_pending();
    if (!g_trans_on)
       return 0;
    r = iwl_rd(CSR_INT);
@@ -615,6 +621,10 @@ void hw_service(void)
 {
    USHORT id = (USHORT)(rt_cpu_id() + 1);
 
+   if (g_cfg && IWL_IS_3945(g_cfg->family)) {
+      iwl39_service();
+      return;
+   }
    if (!g_trans_on)
       return;
    if (rt_lock_try(&g_svc_lock, id)) {
@@ -631,6 +641,10 @@ void hw_service(void)
 
 void hw_hook(void)
 {
+   if (g_cfg && IWL_IS_3945(g_cfg->family)) {
+      iwl39_hook();
+      return;
+   }
    hw_service();
    rs_tick();
    if (g_irq_masked && g_trans_on) {
@@ -642,6 +656,10 @@ void hw_hook(void)
 /* /F2 deferred IRQ attach: drain completions & clear sticky CSR_INT/FH_INT before enabling MSI/IRQ */
 void hw_attach_irq_deferred(void)
 {
+   if (g_cfg && IWL_IS_3945(g_cfg->family)) {
+      iwl39_attach_irq_deferred();
+      return;
+   }
    if (!g_trans_on)
       return;
    set_mask(0UL);

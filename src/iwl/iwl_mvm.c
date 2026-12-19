@@ -642,6 +642,8 @@ int hw_up(void)
    step(1);
    if (!g_cfg)
       return fail("no supported adapter", 0UL);
+   if (IWL_IS_3945(g_cfg->family))
+      return iwl39_up();
    if (IWL_IS_DVM(g_cfg->family))
       return iwl6_up();
    if (!g_fwblob.done)
@@ -757,6 +759,10 @@ int hw_up(void)
 
 void hw_down(void)
 {
+   if (g_cfg && IWL_IS_3945(g_cfg->family)) {
+      iwl39_down();
+      return;
+   }
    if (!g_hw_ready && !g_hw_state)
       return;
    if (g_joined)
@@ -772,6 +778,10 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
 {
    USHORT i;
 
+   if (g_cfg && IWL_IS_3945(g_cfg->family)) {
+      iwl39_status(ps, ph, nl);
+      return;
+   }
    ps("FWVER="); ps(g_fw.version); ps(" CAPAFLAGS="); ph(g_fw.capaflags, 8); ps(" PHYSKU="); ph(g_fw.phy_config, 8);
    ps(" INITSEC="); ph(g_fw.img[UCODE_INIT].nsec, 2); ps(" RTSEC="); ph(g_fw.img[UCODE_REGULAR].nsec, 2);
    ps(" PAGING="); ph(g_fw.img[UCODE_REGULAR].paging_size, 8); nl();

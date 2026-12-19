@@ -1166,7 +1166,7 @@ int sta_join(UCHAR FAR *want_bssid, USHORT any)
    h = (n->ielen > 12) ? find_ie((UCHAR FAR *)n->ie + 12, (USHORT)(n->ielen - 12), 5) : 0;
    if (h && h[1] >= 2 && h[3] >= 1)
       g_jdtim = h[3];                                   /* TIM element: DTIM period                          */
-   g_jht = n->htc;
+   g_jht = (UCHAR)(n->htc && hw_can_ht());
    g_j40 = g_jsco = 0;
    if (g_jht && g_maxw >= 1 && n->ht40 && n->htw && (n->sco == 1 || n->sco == 3) && hw_chan_ht40(n->ch)) {
       g_j40 = 1;                                        /* the AP runs a 40 MHz channel and may use it here: so do we */

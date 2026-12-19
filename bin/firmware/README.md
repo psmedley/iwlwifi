@@ -4,6 +4,7 @@ The driver needs one file (or two on AX210/AX211: `.ucode` and `.pnvm`), placed 
 
 | Adapter | File | Source |
 |---|---|---|
+| Intel PRO/Wireless 3945ABG (`8086:4222`, `4227`), experimental | `iwlwifi-3945-2.ucode` (150,100 bytes, firmware 15.32.2.9; v1 24-byte header) | linux-firmware |
 | Intel Centrino Advanced-N 6205 [Taylor Peak] (`8086:0082`, `0085`), experimental | `iwlwifi-6000g2a-6.ucode` (677,296 bytes, firmware 18.168.6.1) | linux-firmware `intel/iwlwifi/` |
 | Intel Centrino Advanced-N 6200 (`8086:422C`, `4239`), experimental | `iwlwifi-6000-4.ucode` (454,608 bytes, firmware 9.221.4.1; the old pre-TLV file format, which the driver reads itself) | linux-firmware |
 | Intel WiFi Link 5100 / 5300 (`8086:4232`, `4237` / `4235`, `4236`), experimental | `iwlwifi-5000-5.ucode` (340,696 bytes, firmware 8.83.5.1) | linux-firmware |

@@ -524,7 +524,7 @@ void rs_tick(void)                                /* service path, after every r
    ULONG  now;
    USHORT tot, pct, last, old;
 
-   if (!g_cfg || IWL_IS_DVM(g_cfg->family))
+   if (!g_cfg || IWL_IS_3945(g_cfg->family) || IWL_IS_DVM(g_cfg->family))
       return;
    if (!g_rateadapt || !g_assoc_on || g_lad_n < 2)
       return;
@@ -609,6 +609,8 @@ int hw_join_prepare(net_t *n)
 
    if (!g_hw_ready)
       return -1;
+   if (IWL_IS_3945(g_cfg->family))
+      return iwl39_join_prepare(n);
    if (IWL_IS_DVM(g_cfg->family))
       return iwl6_join_prepare(n);
    scan_rates((UCHAR FAR *)n->ie + 12, (USHORT)(n->ielen > 12 ? n->ielen - 12 : 0), hi);
@@ -716,6 +718,8 @@ int hw_join_complete(void)
 {
    UCHAR ch = (UCHAR)(two_streams() ? 2 : 1);
 
+   if (IWL_IS_3945(g_cfg->family))
+      return iwl39_join_complete();
    if (IWL_IS_DVM(g_cfg->family))
       return iwl6_join_complete();
 
@@ -756,6 +760,10 @@ int hw_join_complete(void)
 void hw_leave(void)
 {
    txa_reset();
+   if (IWL_IS_3945(g_cfg->family)) {
+      iwl39_leave();
+      return;
+   }
    if (IWL_IS_DVM(g_cfg->family)) {
       iwl6_leave();
       return;
@@ -846,7 +854,7 @@ static int ba_cmd(UCHAR tid, USHORT ssn, USHORT win, USHORT start)
 
 int hw_ba_start(UCHAR tid, USHORT ssn, USHORT win)
 {
-   if (IWL_IS_DVM(g_cfg->family))
+   if (IWL_IS_3945(g_cfg->family) || IWL_IS_DVM(g_cfg->family))
       return -1;
    if (IWL_IS_GEN2(g_cfg->family) && g_ax_ba != 1)   /* AX200/AX210: receive block-ack sessions unless PROTOCOL.INI AX200BA = 0 */
       return -1;
@@ -855,7 +863,7 @@ int hw_ba_start(UCHAR tid, USHORT ssn, USHORT win)
 
 int hw_ba_stop(UCHAR tid)
 {
-   if (IWL_IS_DVM(g_cfg->family))
+   if (IWL_IS_3945(g_cfg->family) || IWL_IS_DVM(g_cfg->family))
       return 0;
    return ba_cmd(tid, 0, 0, 0);
 }
@@ -903,6 +911,8 @@ static int sta_key(UCHAR FAR *key, USHORT pairwise, UCHAR idx, USHORT remove)
 
 int hw_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx)
 {
+   if (IWL_IS_3945(g_cfg->family))
+      return iwl39_key_set(key, klen, pairwise, idx);
    if (IWL_IS_DVM(g_cfg->family))
       return iwl6_key_set(key, klen, pairwise, idx);
    if (IWL_IS_GEN2(g_cfg->family) && !pairwise && g_ax_gtk == 0)   /* experiment AX200GTK = 0: the group key is not installed (the firmware died 1.2 s after the join) */
@@ -920,6 +930,8 @@ int hw_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx)
 
 int hw_key_clear(USHORT pairwise, UCHAR idx)
 {
+   if (IWL_IS_3945(g_cfg->family))
+      return iwl39_key_clear(pairwise, idx);
    if (IWL_IS_DVM(g_cfg->family))
       return iwl6_key_clear(pairwise, idx);
    if (!g_sta_on)
@@ -1093,6 +1105,8 @@ static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT 
 
 int hw_mgmt_tx(UCHAR FAR *f, USHORT len)
 {
+   if (IWL_IS_3945(g_cfg->family))
+      return iwl39_mgmt_tx(f, len);
    if (IWL_IS_DVM(g_cfg->family))
       return iwl6_mgmt_tx(f, len);
    if (len < 24 || !g_hw_ready)
@@ -1102,6 +1116,8 @@ int hw_mgmt_tx(UCHAR FAR *f, USHORT len)
 
 int hw_data_tx(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT flags)
 {
+   if (IWL_IS_3945(g_cfg->family))
+      return iwl39_data_tx(hdr, hlen, body, blen, flags);
    if (IWL_IS_DVM(g_cfg->family))
       return iwl6_data_tx(hdr, hlen, body, blen, flags);
    if (!g_sta_on || !g_assoc_on)

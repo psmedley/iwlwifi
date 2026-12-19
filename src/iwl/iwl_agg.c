@@ -206,6 +206,8 @@ int hw_txagg_active(void)
 
 int hw_txagg_ok(void)
 {
+   if (!g_cfg || IWL_IS_3945(g_cfg->family))
+      return 0;
    return iwl_txq_present(QI_AGG) && g_hw_ready && (IWL_IS_GEN2(g_cfg->family) || FW_CAPA(CAPA_DQA_SUPPORT)) && g_txa_state != TXA_FAILED;
 }
 
@@ -242,7 +244,7 @@ void txa_reset(void)                                    /* link down: the statio
 {
    USHORT fl;
 
-   if (g_txa_qon && !IWL_IS_GEN2(g_cfg->family) && !IWL_IS_DVM(g_cfg->family) && g_hw_ready) {
+   if (g_txa_qon && !IWL_IS_GEN2(g_cfg->family) && !IWL_IS_DVM(g_cfg->family) && !IWL_IS_3945(g_cfg->family) && g_hw_ready) {
       static scd_txq_cfg_cmd_t c;                       /* Linux iwl_mvm_disable_txq: without it the next ADD_STA of the same station id crashed the firmware (7265) */
 
       fmemset((UCHAR FAR *)&c, 0, sizeof(c));

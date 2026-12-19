@@ -218,6 +218,8 @@ int hw_scan(void)
 
    if (!g_hw_ready)
       return -1;
+   if (IWL_IS_3945(g_cfg->family))
+      return iwl39_scan();
    if (IWL_IS_DVM(g_cfg->family))
       return iwl6_scan();
    if (!FW_CAPA(CAPA_UMAC_SCAN))

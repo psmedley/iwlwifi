@@ -85,6 +85,11 @@ static int valid_mac(UCHAR FAR *m)
    return !z && !f && !(m[0] & 1) && !fmemeq(m, (UCHAR FAR *)reserved, 6);
 }
 
+int hw_can_ht(void)
+{
+   return g_nvm_11n != 0;
+}
+
 int hw_chan_vht80(UCHAR ch)
 {
    USHORT i;

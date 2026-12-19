@@ -52,6 +52,7 @@ file obj/iwl_fw.obj
 file obj/iwl_trans.obj
 file obj/iwl_mvm.obj
 file obj/iwl_dvm.obj
+file obj/iwl_3945.obj
 file obj/iwl_nvm.obj
 file obj/iwl_phydb.obj
 file obj/iwl_scan.obj

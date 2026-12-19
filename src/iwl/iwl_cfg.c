@@ -67,6 +67,7 @@ SIZE_IS(dvm_txpower_t, 4);
 /* ---- family configurations --------------------------------------------------------------------------- */
 /* Only the 8000 family is driven by this build. The others are listed so that the driver can name what it
  * found, and as the starting point for adding them (docs/ADDING-A-DEVICE.md). */
+static const iwl_cfg_t cfg_3945 = { IWL_FAM_3945, IWL_NVM,     0, 1, 0U,     "iwlwifi-3945-2.ucode" };
 static const iwl_cfg_t cfg_6205 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iwlwifi-6000g2a-6.ucode" };
 static const iwl_cfg_t cfg_6200 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iwlwifi-6000-4.ucode" };   /* 6000 series first generation (Centrino Advanced-N 6200): the pre-TLV firmware file, no temperature offset calibration */
 static const iwl_cfg_t cfg_5100 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iwlwifi-5000-5.ucode" };   /* 5000 series (WiFi Link 5100): the 6000 path, TLV firmware, no temperature offset calibration */
@@ -88,6 +89,9 @@ static const iwl_cfg_t cfg_ax211_imr = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768
 static const iwl_cfg_t cfg_9260 = { IWL_FAM_9000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-9260-th-b0-jf-b0-46.ucode" };
 
 static const iwl_dev_t g_devs[] = {
+   /* 3945 family (iwl3945 / wpi: Intel PRO/Wireless 3945ABG) */
+   { 0x4222, 0xFFFF, &cfg_3945, "Intel(R) PRO/Wireless 3945ABG (experimental)" },
+   { 0x4227, 0xFFFF, &cfg_3945, "Intel(R) PRO/Wireless 3945ABG (experimental)" },
    /* 6000 family (iwldvm / iwn: Centrino Advanced-N 6205 Taylor Peak) */
    { 0x0082, 0xFFFF, &cfg_6205, "Intel(R) Centrino(R) Advanced-N 6205 (experimental)" },
    { 0x0085, 0xFFFF, &cfg_6205, "Intel(R) Centrino(R) Advanced-N 6205 AGN (experimental)" },
@@ -282,6 +286,9 @@ int hw_fw_is_mine(UCHAR FAR *h, USHORT n)
 {
    if (n < 8)
       return 0;
+   /* pre-TLV 3945 v1 file: 24-byte header (ver with api 1..2 in byte 1, no build dword, inst_size 4 KB..1 MB) */
+   if (n >= 24 && h[1] >= 1 && h[1] <= 2 && h[3] != 0 && !(h[4] & 3) && h[6] != 0 && h[6] < 0x10 && h[7] == 0)
+      return 1;
    /* pre-TLV 6000 file: ver (api 3..6 in byte 1), build, then the image sizes (multiples of 4, instruction image 4 KB..1 MB) */
    if (n >= 28 && h[1] >= 3 && h[1] <= 6 && h[3] != 0 && !(h[8] & 3) && h[10] != 0 && h[10] < 0x10 && h[11] == 0)
       return 1;
