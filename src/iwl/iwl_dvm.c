@@ -1010,6 +1010,7 @@ int iwl6_join_complete(void)
    }
    tm.bintval = bint;
    tm.lintval = 10;
+   tm.rsvd = (USHORT)(g_jdtim ? (g_jdtim & 0xFF) : 1);   /* low byte = dtim_period: the firmware divides by it once the associated state is on, so 0 crashed it */
    tm.binitval = b_us - (tm.tstamp_lo % b_us);
    if (g_dvmjoin != 2 && iwl_cmd1(DVM_CMD_TIMING, (UCHAR FAR *)&tm, sizeof(tm)))
       return -1;
