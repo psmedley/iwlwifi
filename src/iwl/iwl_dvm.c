@@ -303,7 +303,7 @@ void iwl6_nic_config(void)
    iwl_wr(CSR_HW_IF_CONFIG_REG, v);
    iwl_prph_set(PRPH_APMG_PS_CTRL_REG, APMG_PS_EARLY_PWROFF);
    if (hw_dvm_ipa())                              /* Centrino Advanced-N 6200 (6000i): 2x2 internal PA */
-      iwl_wr(CSR_GP_DRIVER_REG, 0x00000002UL);    /* CSR_GP_DRIVER_REG_BIT_RADIO_SKU_2x2_IPA */
+      iwl_set(CSR_GP_DRIVER_REG, 0x00000002UL);   /* CSR_GP_DRIVER_REG_BIT_RADIO_SKU_2x2_IPA */
 }
 
 int iwl6_post_alive(ULONG sched_phys)
