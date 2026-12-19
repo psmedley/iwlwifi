@@ -302,6 +302,8 @@ void iwl6_nic_config(void)
    v = (v & ~mask) | reg | CSR_HW_IF_CONFIG_REG_BIT_RADIO_SI | CSR_HW_IF_CONFIG_REG_BIT_MAC_SI;
    iwl_wr(CSR_HW_IF_CONFIG_REG, v);
    iwl_prph_set(PRPH_APMG_PS_CTRL_REG, APMG_PS_EARLY_PWROFF);
+   if (hw_dvm_ipa())                              /* Centrino Advanced-N 6200 (6000i): 2x2 internal PA */
+      iwl_wr(CSR_GP_DRIVER_REG, 0x00000002UL);    /* CSR_GP_DRIVER_REG_BIT_RADIO_SKU_2x2_IPA */
 }
 
 int iwl6_post_alive(ULONG sched_phys)
@@ -437,24 +439,38 @@ static int dvm_set_txpower(void)
    return iwl_cmd1(DVM_CMD_TXPOWER_DBM, (UCHAR FAR *)&c, sizeof(c));
 }
 
-/* Receiver sensitivity (Linux dvm/calib.c iwl_sensitivity_write, the legacy table of the 5000 series; the defaults are
- * iwl5000_sensitivity). The first-generation firmware does not tune this itself; sent as the WORK table. */
+/* Receiver sensitivity (Linux dvm/calib.c iwl_sensitivity_write: iwl5000_sensitivity for 5000 series,
+ * iwl6000_sensitivity for 6200/6300). The first-generation firmware does not tune this itself; sent as the WORK table. */
 static int dvm_send_sensitivity(void)
 {
    static UCHAR c[24];
-   static const USHORT tbl[11] = {
+   static const USHORT tbl5[11] = {
       100,        /* 0  min energy CCK detect (nrg_th_cck)          */
       100,        /* 1  min energy OFDM detect (nrg_th_ofdm)        */
       105,        /* 2  auto corr 32 x1 (ofdm_x1 min)               */
-      220,        /* 3  auto corr 32 x1 mrc                          */
+      220,        /* 3  auto corr 32 x1 mrc                         */
       400,        /* 4  auto corr 40 x4 mrc (cck mrc max)           */
-      90,         /* 5  auto corr 32 x4 (ofdm min)                   */
-      170,        /* 6  auto corr 32 x4 mrc                          */
-      190,        /* 7  barker corr                                   */
-      390,        /* 8  barker corr mrc                               */
-      200,        /* 9  auto corr 40 x4 (cck max)                    */
-      62          /* 10 OFDM energy threshold in (nrg_th_cca)        */
+      90,         /* 5  auto corr 32 x4 (ofdm min)                  */
+      170,        /* 6  auto corr 32 x4 mrc                         */
+      190,        /* 7  barker corr                                 */
+      390,        /* 8  barker corr mrc                             */
+      200,        /* 9  auto corr 40 x4 (cck max)                   */
+      62          /* 10 OFDM energy threshold in (nrg_th_cca)       */
    };
+   static const USHORT tbl6[11] = {
+      110,        /* 0  min energy CCK detect (nrg_th_cck)          */
+      110,        /* 1  min energy OFDM detect (nrg_th_ofdm)        */
+      105,        /* 2  auto corr 32 x1 (ofdm_x1 min)               */
+      192,        /* 3  auto corr 32 x1 mrc                         */
+      160,        /* 4  auto corr 40 x4 mrc (cck mrc min)           */
+      80,         /* 5  auto corr 32 x4 (ofdm min)                  */
+      128,        /* 6  auto corr 32 x4 mrc                         */
+      190,        /* 7  barker corr                                 */
+      336,        /* 8  barker corr mrc                             */
+      125,        /* 9  auto corr 40 x4 (cck min)                   */
+      62          /* 10 OFDM energy threshold in (nrg_th_cca)       */
+   };
+   const USHORT *tbl = hw_dvm_pll() ? tbl5 : tbl6;
    USHORT i;
 
    fmemset((UCHAR FAR *)c, 0, sizeof(c));
@@ -507,13 +523,18 @@ static USHORT dvm_rxchain_val(USHORT force)
    return rc;
 }
 
-/* Linux iwlagn_send_lq: the dual-stream mask is the other antennas; with only one transmit antenna (WiFi Link 5100)
- * it is ANT_AB, a mask of one antenna made the 5000-series firmware stop at the link-quality command. */
+/* Linux dvm/sta.c iwl_sta_init_lq: dual_stream_ant_msk must have two antennas:
+ * 1 TX ant (5100) -> ANT_AB (3); 2 TX ants (6200 ANT_BC, 6205 ANT_AB) -> valid_tx_ant; 3 TX ants -> valid & ~first. */
 static UCHAR dvm_dual_ant(UCHAR first)
 {
-   UCHAR d = (UCHAR)(g_dvm_txmask & 7 & ~first);
+   UCHAR m = (UCHAR)(g_dvm_txmask & 7);
+   UCHAR d = (UCHAR)(m & ~first);
 
-   return d ? d : (UCHAR)3;
+   if (!d)
+      return 3;
+   if (g_dvm_ntx == 2)
+      return m;
+   return d;
 }
 
 static int dvm_add_bcast_node(USHORT is_5g)

@@ -259,6 +259,19 @@ int hw_dvm_pll(void)                              /* 5000 series: CSR_ANA_PLL_CF
    return g_cfg == &cfg_5100;
 }
 
+int hw_dvm_ipa(void)                              /* Centrino Advanced-N 6200 (6000i): 2x2 internal PA (not 6300) */
+{
+   char *n = g_devname;
+   USHORT i;
+
+   if (g_cfg != &cfg_6200)
+      return 0;
+   for (i = 0; n[i] && n[i + 1] && n[i + 2] && n[i + 3]; i++)
+      if (n[i] == '6' && n[i + 1] == '2' && n[i + 2] == '0' && n[i + 3] == '0')
+         return 1;
+   return 0;
+}
+
 char *hw_pnvm_name(void)
 {
    return g_cfg ? g_cfg->pnvm : (char *)0;
