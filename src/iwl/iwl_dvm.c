@@ -995,6 +995,24 @@ static int dvm_add_bss_node(void)
    return 0;
 }
 
+/* REPLY_QOS_PARAM (0x13): the EDCA table Linux/OpenBSD send around association; the first-generation firmware asserts without it */
+static int dvm_send_qos(void)
+{
+   static ULONG q[9];
+   static const USHORT cwmin[4] = { 3, 7, 15, 15 }, cwmax[4] = { 7, 15, 1023, 1023 };
+   static const UCHAR  aifs[4] = { 2, 2, 3, 7 };
+   static const USHORT txop[4] = { 47, 94, 0, 0 };           /* AC order VO, VI, BE, BK; units of 32 us */
+   USHORT i;
+
+   fmemset((UCHAR FAR *)q, 0, sizeof(q));
+   q[0] = 1UL | (g_jht ? 2UL : 0UL);                          /* UPDATE_EDCA | TGN */
+   for (i = 0; i < 4; i++) {
+      q[1 + 2 * i] = (ULONG)cwmin[i] | ((ULONG)cwmax[i] << 16);
+      q[2 + 2 * i] = (ULONG)aifs[i] | ((ULONG)txop[i] << 16);
+   }
+   return iwl_cmd1(0x13, (UCHAR FAR *)q, 36);
+}
+
 int iwl6_join_complete(void)
 {
    static dvm_timing_t tm;
@@ -1015,6 +1033,8 @@ int iwl6_join_complete(void)
    if (g_dvmjoin != 2 && g_dvmjoin != 12 && iwl_cmd1(DVM_CMD_TIMING, (UCHAR FAR *)&tm, sizeof(tm)))
       return -1;
 
+   if (early && g_dvmjoin != 14 && dvm_send_qos())
+      tstr("[iwl6: QoS command refused]");
    if (early && g_dvmjoin != 8 && dvm_add_bss_node())
       return -4;
    g_rxon.associd = (USHORT)(g_jaid & 0x3FFFU);
