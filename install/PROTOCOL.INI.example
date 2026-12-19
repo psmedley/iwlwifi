@@ -28,7 +28,7 @@
    ; MGMT24 = 1      ; 2.4 GHz diagnostic: send management frames at OFDM 6M (1), on antenna B (2), or both (3)
    ; BTCOEX = n      ; 7000 family diagnostic: Bluetooth coexistence mode 0 off, 1 NW, 2 BT, 3 WIFI (default), 4 do not send
    ; PROMISC = 1     ; diagnostic: the firmware passes frames for other stations and control frames (joins log frames to us)
-   ; DVMJOIN = 1..7  ; diagnostic, 6000/5000 series (WiFi Link 5100): variants of the associating RXON when the firmware stops there: 1 no CTS-to-self, 2 timing command after the RXON, 3 forced RX chain, 4 RXON without the associated state, 5 AID without the ASSOC bit, 6 ASSOC bit without an AID, 7 associated plus beacon-aware (0 = default; 4 keeps the 5100 firmware alive but receives no data)
+   ; DVMJOIN = 1..13 ; diagnostic, 6000/5000 series (WiFi Link 5100): variants of the associating RXON when the firmware stops there: 1 no CTS-to-self, 2 timing command after the RXON, 3 forced RX chain, 4 RXON without the associated state, 5 AID without the ASSOC bit, 6 ASSOC bit without an AID, 7 associated plus beacon-aware 8 BSS station added after the RXON, 9 first-RXON rate masks, 10 no TSF flag, 11 RXON without then with the associated state, 12 no timing command, 13 only the ASSOC filter bit (0 = default; 4 keeps the 5100 firmware alive but receives no data)
    ; PROBETEST = 1   ; diagnostic: send a directed probe request from the host before authenticating (does the AP answer it? status prspjoin)
    ; PHYRE = 1       ; diagnostic: 1 = remove and re-add the PHY context at join, 2 = tune a 5 GHz channel first (7000/8000 families)
 ; RM = 0          ; do not register with the Resource Manager (default: register)

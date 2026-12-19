@@ -1012,10 +1012,10 @@ int iwl6_join_complete(void)
    tm.lintval = 10;
    tm.rsvd = (USHORT)(g_jdtim ? (g_jdtim & 0xFF) : 1);   /* low byte = dtim_period: the firmware divides by it once the associated state is on, so 0 crashed it */
    tm.binitval = b_us - (tm.tstamp_lo % b_us);
-   if (g_dvmjoin != 2 && iwl_cmd1(DVM_CMD_TIMING, (UCHAR FAR *)&tm, sizeof(tm)))
+   if (g_dvmjoin != 2 && g_dvmjoin != 12 && iwl_cmd1(DVM_CMD_TIMING, (UCHAR FAR *)&tm, sizeof(tm)))
       return -1;
 
-   if (early && dvm_add_bss_node())
+   if (early && g_dvmjoin != 8 && dvm_add_bss_node())
       return -4;
    g_rxon.associd = (USHORT)(g_jaid & 0x3FFFU);
    g_rxon.flags &= ~(DVM_RXON_SHSLOT | DVM_RXON_SHPREAMBLE);
@@ -1038,8 +1038,27 @@ int iwl6_join_complete(void)
    g_rxon.cck_mask = (UCHAR)(is_5g ? 0 : 0x0F);
    g_rxon.ofdm_mask = 0x15;
    rxon_set_ht40();
+   if (g_dvmjoin == 9)                              /* 9: the rate masks of the first RXON */
+      g_rxon.ofdm_mask = 0xFF;
+   if (g_dvmjoin == 10)                             /* 10: no TSF-to-host flag */
+      g_rxon.flags &= ~DVM_RXON_TSF;
+   if (g_dvmjoin == 13)                             /* 13: only the ASSOC filter bit */
+      g_rxon.filter = DVM_FILTER_BSS;
+   if (g_dvmjoin == 11) {                           /* 11: an RXON without the associated state first, then the associating one */
+      ULONG f = g_rxon.filter;
+      USHORT a = g_rxon.associd;
+
+      g_rxon.filter &= ~DVM_FILTER_BSS;
+      g_rxon.associd = 0;
+      if (dvm_send_rxon())
+         return -2;
+      g_rxon.filter = f;
+      g_rxon.associd = a;
+   }
    if (dvm_send_rxon())
       return -2;
+   if (g_dvmjoin == 8 && dvm_add_bss_node())
+      return -4;
    if (g_dvmjoin == 2 && iwl_cmd1(DVM_CMD_TIMING, (UCHAR FAR *)&tm, sizeof(tm)))
       return -1;
    if (hw_dvm_gen1() && dvm_send_sensitivity())
@@ -1213,6 +1232,15 @@ int iwl6_data_tx(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHO
 
 void iwl6_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), void (*nl)(void))
 {
+   if (g_errlog_ok) {
+      USHORT q;
+
+      ps("DVMERRTBL raw dwords 0..35:");
+      for (q = 0; q < ERRLOG_DW; q++) {
+         ps(" "); ph(g_errlog[q], 8);
+      }
+      nl();
+   }
    ps("DVM6000 dvmjoin="); ph(g_dvmjoin, 1); ps(" otp="); ph(g_dvm_otp, 1); ps(" rfcfg="); ph(g_dvm_rfcfg, 4);
    ps(" cal="); ph(g_cal_len[0], 3); ps("/"); ph(g_cal_len[1], 3); ps("/"); ph(g_cal_len[2], 3);
    ps(" crystal="); ph(g_dvm_crystal, 8); ps(" temp="); ph(g_dvm_temp, 4);
