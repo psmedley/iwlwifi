@@ -554,7 +554,7 @@ static int dvm_config(void)
 
    if (!hw_dvm_gen1() && dvm_send_temp_offset())
       return dvm_fail("6205: temperature offset calibration failed", 0UL);
-   if (dvm_runtime_calib())
+   if ((!hw_dvm_gen1() || g_dvmjoin == 15) && dvm_runtime_calib())   /* Linux sends it only where the temperature offset calibration is needed (6000 gen2); the first-generation firmware asserts when it associates after it */
       return dvm_fail("6205: runtime calibration config failed", 0UL);
    put32((UCHAR FAR *)txm, (ULONG)g_dvm_txmask);
    if (iwl_cmd1(DVM_CMD_TX_ANT_CONFIG, (UCHAR FAR *)txm, 4))
