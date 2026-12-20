@@ -88,5 +88,6 @@ extern USHORT g_joff, g_juni, g_jcap_n, g_jcap_bcn, g_jcap_all, g_jcap_ctl, g_jc
 extern UCHAR g_probetest;
 extern USHORT g_rx_mgmt[16];                     /* management frames from the AP being joined, by subtype */
 extern USHORT g_rx_eapol, g_rx_ndis, g_rx_nobuf, g_rx_data, g_rx_drop[8], g_tx_data, g_tx_busy;
+extern USHORT g_rx_swdec, g_rx_swdecfail;
 
 #endif

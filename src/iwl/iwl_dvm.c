@@ -62,7 +62,9 @@
 #define DVM_RFLAG_MCS           0x01
 #define DVM_RFLAG_CCK           0x02
 #define DVM_RFLAG_HT40          0x08
-#define DVM_RFLAG_ANT(x)        ((UCHAR)(((x) & 7) << 6))
+#define DVM_RFLAG_SGI           0x20
+#define DVM_RFLAG_ANT(x)        ((UCHAR)(((x) & 3) << 6))
+#define DVM_XRFLAG_ANT(x)       ((USHORT)(((x) >> 2) & 1))   /* bit 16 of rate_n_flags = ANT_C */
 
 #define DVM_CAL_SLOTS           5
 #define DVM_CAL_MAX             1536
@@ -88,6 +90,23 @@ static USHORT        g_dvm_sta_on, g_dvm_assoc;
 static UCHAR         g_dvm_ptk[16];
 static ULONG         g_dvm_pn;
 static UCHAR         g_dvm_scanbuf[2048];
+
+/* DVM host rate ladder & adaptation (the firmware always starts each TX at retry[0]) */
+#define DVM_LAD_MAX 24
+typedef struct { UCHAR plcp, rflags; USHORT xrflags; } dvm_rate_t;
+static dvm_rate_t g_dvm_lad[DVM_LAD_MAX];
+static USHORT     g_dvm_lad_n, g_dvm_lad_delim;
+static USHORT     g_dvm_rs_cur, g_dvm_rs_good, g_dvm_rs_bad, g_dvm_rs_probe;
+static USHORT     g_dvm_rs_up, g_dvm_rs_down, g_dvm_rs_pct;
+static ULONG      g_dvm_rs_t, g_dvm_rs_block, g_dvm_rs_hold = 3000UL;
+static UCHAR      g_dvm_ap_sgi20, g_dvm_ap_sgi40;
+
+static void dvm_set_rate(UCHAR *plcp, UCHAR *rflags, USHORT *xrflags, UCHAR code, UCHAR fl, UCHAR ant)
+{
+   *plcp    = code;
+   *rflags  = (UCHAR)(fl | DVM_RFLAG_ANT(ant));
+   *xrflags = DVM_XRFLAG_ANT(ant);
+}
 
 static USHORT popcnt3(UCHAR m)
 {
@@ -558,10 +577,9 @@ static int dvm_add_bcast_node(USHORT is_5g)
    lq.ampdu_max = 1;
    lq.ampdu_threshold = 3;
    lq.ampdu_limit = 4000;
-   for (i = 0; i < 16; i++) {
-      lq.retry[i].plcp = (UCHAR)(is_5g ? 0x0D : 10);   /* OFDM 6M or CCK 1M                                 */
-      lq.retry[i].rflags = (UCHAR)((is_5g ? 0 : DVM_RFLAG_CCK) | DVM_RFLAG_ANT(txant));
-   }
+   for (i = 0; i < 16; i++)
+      dvm_set_rate(&lq.retry[i].plcp, &lq.retry[i].rflags, &lq.retry[i].xrflags,
+                   (UCHAR)(is_5g ? 0x0D : 10), (UCHAR)(is_5g ? 0 : DVM_RFLAG_CCK), txant);
    return iwl_cmd1(DVM_CMD_LINK_QUALITY, (UCHAR FAR *)&lq, sizeof(lq));
 }
 
@@ -596,7 +614,7 @@ static int dvm_config(void)
    fmemcpy((UCHAR FAR *)g_rxon.wlap, (UCHAR FAR *)g_mymac, 6);
    g_rxon.mode = DVM_MODE_STA;
    g_rxon.chan = ch;
-   g_rxon.flags = DVM_RXON_TSF | DVM_RXON_CTS_TO_SELF | (is_5g ? DVM_RXON_SHSLOT : (DVM_RXON_AUTO | DVM_RXON_24GHZ));
+   g_rxon.flags = DVM_RXON_TSF | (is_5g ? DVM_RXON_SHSLOT : (DVM_RXON_CTS_TO_SELF | DVM_RXON_AUTO | DVM_RXON_24GHZ));
    g_rxon.filter = DVM_FILTER_MULTICAST;
    g_rxon.cck_mask = (UCHAR)(is_5g ? 0 : 0x0F);
    g_rxon.ofdm_mask = 0xFF;
@@ -792,11 +810,18 @@ void iwl6_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
             ULONG st = get32(p + 32) & 0xFFUL;
 
             g_tx_last_st = (USHORT)st;
-            if (st == 1UL || st == 2UL)
+            g_tx_last_fail = p[3];
+            g_tx_last_rate = (ULONG)p[4] | ((ULONG)p[5] << 8) | ((ULONG)get16(p + 6) << 16);
+            if (st == 1UL || st == 2UL) {
                g_tx_ok++;
-            else {
+               if (g_dvm_rs_good < 0xFF00)
+                  g_dvm_rs_good++;
+               if (p[2] == 0 && g_dvm_rs_bad < 0xFF00)
+                  g_dvm_rs_bad = (USHORT)(g_dvm_rs_bad + p[3]);
+            } else {
                g_tx_fail++;
-               g_tx_last_fail = (USHORT)st;
+               if (g_dvm_rs_bad < 0xFF00)
+                  g_dvm_rs_bad = (USHORT)(g_dvm_rs_bad + (p[3] ? p[3] : 1));
             }
          }
       }
@@ -837,8 +862,8 @@ static int dvm_scan_band(USHORT is_5g)
    tx->flags = DVM_TX_AUTO_SEQ;
    tx->id = DVM_STA_BCAST;
    tx->lifetime = DVM_TX_LIFETIME_INF;
-   tx->plcp = (UCHAR)(is_5g ? 0x0D : 10);
-   tx->rflags = (UCHAR)((is_5g ? 0 : DVM_RFLAG_CCK) | DVM_RFLAG_ANT(txant));
+   dvm_set_rate(&tx->plcp, &tx->rflags, &tx->xrflags,
+                (UCHAR)(is_5g ? 0x0D : 10), (UCHAR)(is_5g ? 0 : DVM_RFLAG_CCK), txant);
 
    /* 20 x dvm_scan_essid_t (all zero = wildcard scan), followed by probe request template */
    frm = g_dvm_scanbuf + sizeof(dvm_scan_hdr_t) + sizeof(dvm_tx_cmd_t) + 20 * sizeof(dvm_scan_essid_t);
@@ -935,7 +960,7 @@ int iwl6_join_prepare(struct net_s *n)
    fmemcpy((UCHAR FAR *)g_rxon.bssid, (UCHAR FAR *)n->bssid, 6);
    g_rxon.chan = n->ch;
    g_rxon.associd = 0;
-   g_rxon.flags = DVM_RXON_TSF | DVM_RXON_CTS_TO_SELF | (is_5g ? DVM_RXON_SHSLOT : (DVM_RXON_AUTO | DVM_RXON_24GHZ));
+   g_rxon.flags = DVM_RXON_TSF | (is_5g ? DVM_RXON_SHSLOT : (DVM_RXON_CTS_TO_SELF | DVM_RXON_AUTO | DVM_RXON_24GHZ));
    g_rxon.filter = DVM_FILTER_MULTICAST;
    g_rxon.cck_mask = (UCHAR)(is_5g ? 0 : 0x0F);
    g_rxon.ofdm_mask = 0x15;
@@ -958,61 +983,164 @@ int iwl6_join_prepare(struct net_s *n)
 /* two spatial streams: two transmit and two receive chains, the AP receives MCS 8-15, PROTOCOL.INI STREAMS allows it */
 static int dvm_two_streams(void)
 {
-   return g_jht && g_dvm_ntx >= 2 && g_dvm_nrx >= 2 && g_maxnss >= 2 && g_jht_mcs[1] != 0 && g_dvmjoin == 17;   /* opt-in: the 6200 firmware asserted at the link-quality command with the MCS 12-15 entries */
+   return g_jht && g_dvm_ntx >= 2 && g_dvm_nrx >= 2 && g_maxnss >= 2 && g_jht_mcs[1] != 0 && g_dvmjoin != 17;
 }
 
-static int dvm_set_bss_lq(void)
+static void dvm_parse_ht_sgi(void)
+{
+   USHORT pos = 0;
+
+   g_dvm_ap_sgi20 = g_dvm_ap_sgi40 = 0;
+   while ((USHORT)(pos + 2) <= g_jreslen) {
+      UCHAR id = g_jres[pos], l = g_jres[pos + 1];
+
+      if ((USHORT)(pos + 2 + l) > g_jreslen)
+         break;
+      if (id == 45 && l >= 26) {
+         g_dvm_ap_sgi20 = (UCHAR)((g_jres[pos + 2] & 0x20) != 0);
+         g_dvm_ap_sgi40 = (UCHAR)((g_jres[pos + 2] & 0x40) != 0);
+         break;
+      }
+      pos = (USHORT)(pos + 2 + l);
+   }
+}
+
+static void dvm_ladder_build(void)
 {
    static const UCHAR ofdm_plcp[8] = { 0x0D, 0x0F, 0x05, 0x07, 0x09, 0x0B, 0x01, 0x03 };
    static const UCHAR cck_plcp[4]  = { 10, 20, 55, 110 };
+   UCHAR  txant = lsb_ant(g_dvm_txmask);
+   UCHAR  dual  = dvm_dual_ant(txant);
+   USHORT is_5g = (USHORT)(g_jch > 14);
+   UCHAR  htfl;
+   int    k;
+
+   dvm_parse_ht_sgi();
+   g_dvm_lad_n = g_dvm_lad_delim = 0;
+   htfl = DVM_RFLAG_MCS;
+   if (g_j40) {
+      htfl |= DVM_RFLAG_HT40;
+      if (g_dvm_ap_sgi40)
+         htfl |= DVM_RFLAG_SGI;
+   } else if (g_dvm_ap_sgi20) {
+      htfl |= DVM_RFLAG_SGI;
+   }
+
+   if (g_jht) {
+      if (dvm_two_streams()) {
+         for (k = 7; k >= 3 && g_dvm_lad_n < DVM_LAD_MAX; k--) {
+            if (!(g_jht_mcs[1] & (1 << k)))
+               continue;
+            dvm_set_rate(&g_dvm_lad[g_dvm_lad_n].plcp, &g_dvm_lad[g_dvm_lad_n].rflags,
+                         &g_dvm_lad[g_dvm_lad_n].xrflags, (UCHAR)(8 + k), htfl, dual);
+            g_dvm_lad_n++;
+         }
+         g_dvm_lad_delim = g_dvm_lad_n;
+      }
+      for (k = 7; k >= 0 && g_dvm_lad_n < DVM_LAD_MAX; k--) {
+         if (!(g_jht_mcs[0] & (1 << k)))
+            continue;
+         dvm_set_rate(&g_dvm_lad[g_dvm_lad_n].plcp, &g_dvm_lad[g_dvm_lad_n].rflags,
+                      &g_dvm_lad[g_dvm_lad_n].xrflags, (UCHAR)k, htfl, txant);
+         g_dvm_lad_n++;
+      }
+   }
+   for (k = 7; k >= 0 && g_dvm_lad_n < DVM_LAD_MAX; k -= 2) {
+      dvm_set_rate(&g_dvm_lad[g_dvm_lad_n].plcp, &g_dvm_lad[g_dvm_lad_n].rflags,
+                   &g_dvm_lad[g_dvm_lad_n].xrflags, ofdm_plcp[k], 0, txant);
+      g_dvm_lad_n++;
+   }
+   if (!is_5g) {
+      for (k = 3; k >= 0 && g_dvm_lad_n < DVM_LAD_MAX; k--) {
+         dvm_set_rate(&g_dvm_lad[g_dvm_lad_n].plcp, &g_dvm_lad[g_dvm_lad_n].rflags,
+                      &g_dvm_lad[g_dvm_lad_n].xrflags, cck_plcp[k], DVM_RFLAG_CCK, txant);
+         g_dvm_lad_n++;
+      }
+   }
+}
+
+static int dvm_lq_send(USHORT rung, USHORT async)
+{
    static dvm_lq_cmd_t lq;
    UCHAR  txant = lsb_ant(g_dvm_txmask);
    USHORT is_5g = (USHORT)(g_jch > 14);
-   USHORT i = 0;
-   int    k;
+   USHORT k;
 
    fmemset((UCHAR FAR *)&lq, 0, sizeof(lq));
    lq.id = DVM_STA_BSS;
    lq.antmsk_1stream = txant;
    lq.antmsk_2stream = dvm_dual_ant(txant);
+   lq.mimo = (UCHAR)(g_dvm_lad_delim > rung ? g_dvm_lad_delim - rung : 0);
    lq.ampdu_max = 1;                              /* non-aggregated TX                                      */
    lq.ampdu_threshold = 3;
    lq.ampdu_limit = 4000;
 
-   if (g_jht) {
-      if (dvm_two_streams()) {                    /* MCS 15..12: the second spatial stream, on the dual-stream antennas */
-         for (k = 15; k >= 12; k--) {
-            lq.retry[i].plcp = (UCHAR)k;
-            lq.retry[i].rflags = (UCHAR)(DVM_RFLAG_MCS | DVM_RFLAG_ANT(lq.antmsk_2stream) |
-                                         ((g_j40 && i < 2) ? DVM_RFLAG_HT40 : 0));
-            i++;
-         }
-      }
-      for (k = 7; k >= 0 && i < (USHORT)(dvm_two_streams() ? 10 : 16); k--) {
-         lq.retry[i].plcp = (UCHAR)k;
-         lq.retry[i].rflags = (UCHAR)(DVM_RFLAG_MCS | DVM_RFLAG_ANT(txant) |
-                                      ((g_j40 && i < 2) ? DVM_RFLAG_HT40 : 0));
-         i++;
+   for (k = 0; k < 16; k++) {
+      if ((USHORT)(rung + k) < g_dvm_lad_n) {
+         lq.retry[k].plcp    = g_dvm_lad[rung + k].plcp;
+         lq.retry[k].rflags  = g_dvm_lad[rung + k].rflags;
+         lq.retry[k].xrflags = g_dvm_lad[rung + k].xrflags;
+      } else {
+         dvm_set_rate(&lq.retry[k].plcp, &lq.retry[k].rflags, &lq.retry[k].xrflags,
+                      (UCHAR)(is_5g ? 0x0D : 10), (UCHAR)(is_5g ? 0 : DVM_RFLAG_CCK), txant);
       }
    }
-   for (k = 7; k >= 0 && i < 16; k -= 2) {
-      lq.retry[i].plcp = ofdm_plcp[k];
-      lq.retry[i].rflags = DVM_RFLAG_ANT(txant);
-      i++;
-   }
-   if (!is_5g) {
-      for (k = 3; k >= 0 && i < 16; k--) {
-         lq.retry[i].plcp = cck_plcp[k];
-         lq.retry[i].rflags = (UCHAR)(DVM_RFLAG_CCK | DVM_RFLAG_ANT(txant));
-         i++;
-      }
-   }
-   while (i < 16) {
-      lq.retry[i].plcp = (UCHAR)(is_5g ? 0x0D : 10);
-      lq.retry[i].rflags = (UCHAR)((is_5g ? 0 : DVM_RFLAG_CCK) | DVM_RFLAG_ANT(txant));
-      i++;
-   }
+   if (async)
+      return iwl_cmd_async(DVM_CMD_LINK_QUALITY, (UCHAR FAR *)&lq, sizeof(lq));
    return iwl_cmd1(DVM_CMD_LINK_QUALITY, (UCHAR FAR *)&lq, sizeof(lq));
+}
+
+static int dvm_set_bss_lq(void)
+{
+   dvm_ladder_build();
+   g_dvm_rs_cur = g_dvm_rs_good = g_dvm_rs_bad = g_dvm_rs_probe = 0;
+   g_dvm_rs_block = 0;
+   g_dvm_rs_hold = 3000UL;
+   g_dvm_rs_t = dd_ms();
+   return dvm_lq_send(0, 0);
+}
+
+void iwl6_rs_tick(void)
+{
+   ULONG  now;
+   USHORT tot, pct, last, old;
+
+   if (!g_rateadapt || !g_dvm_assoc || g_dvm_lad_n < 2)
+      return;
+   now = dd_ms();
+   if ((long)(now - g_dvm_rs_t) < 200L)
+      return;
+   tot = (USHORT)(g_dvm_rs_good + g_dvm_rs_bad);
+   if (tot < 16)
+      return;
+   g_dvm_rs_t = now;
+   pct = (USHORT)u32_div((ULONG)g_dvm_rs_good * 100UL, (ULONG)tot);
+   g_dvm_rs_pct = pct;
+   g_dvm_rs_good = g_dvm_rs_bad = 0;
+   last = (USHORT)(g_dvm_lad_n - 1);
+   old = g_dvm_rs_cur;
+   if (pct < 55 && g_dvm_rs_cur < last) {
+      g_dvm_rs_cur = (USHORT)(g_dvm_rs_cur + ((pct < 30 && g_dvm_rs_cur + 1 < last) ? 2 : 1));
+      g_dvm_rs_block = now + 3000UL;
+      g_dvm_rs_probe = 0;
+      g_dvm_rs_down++;
+   } else if (g_dvm_rs_probe && pct < 75) {
+      g_dvm_rs_cur++;
+      g_dvm_rs_hold += g_dvm_rs_hold;
+      if (g_dvm_rs_hold > 30000UL)
+         g_dvm_rs_hold = 30000UL;
+      g_dvm_rs_block = now + g_dvm_rs_hold;
+      g_dvm_rs_probe = 0;
+      g_dvm_rs_down++;
+   } else if (pct >= 92 && g_dvm_rs_cur > 0 && (long)(now - g_dvm_rs_block) >= 0L) {
+      g_dvm_rs_cur--;
+      g_dvm_rs_probe = 1;
+      g_dvm_rs_up++;
+   } else if (pct >= 75) {
+      g_dvm_rs_probe = 0;
+   }
+   if (g_dvm_rs_cur != old)
+      dvm_lq_send(g_dvm_rs_cur, 1);
 }
 
 static int dvm_add_bss_node(void)
@@ -1023,7 +1151,7 @@ static int dvm_add_bss_node(void)
    fmemcpy((UCHAR FAR *)n.macaddr, (UCHAR FAR *)g_jbssid, 6);
    n.id = DVM_STA_BSS;
    if (g_jht) {
-      n.htmask = (0x03UL << 19) | (0x07UL << 23);
+      n.htmask = (0x03UL << 19) | (1UL << 21) | (1UL << 22) | (0x07UL << 23);
       n.htflags = (((ULONG)(g_ampdu_par & 3) << 19) | ((ULONG)((g_ampdu_par >> 2) & 7) << 23));
       if (g_j40)
          n.htflags |= (1UL << 21);
@@ -1174,7 +1302,7 @@ void iwl6_leave(void)
    fmemset((UCHAR FAR *)g_rxon.bssid, 0, 6);
    g_rxon.associd = 0;
    g_rxon.filter = DVM_FILTER_MULTICAST;
-   g_rxon.flags = DVM_RXON_TSF | DVM_RXON_CTS_TO_SELF | (is_5g ? DVM_RXON_SHSLOT : (DVM_RXON_AUTO | DVM_RXON_24GHZ));
+   g_rxon.flags = DVM_RXON_TSF | (is_5g ? DVM_RXON_SHSLOT : (DVM_RXON_CTS_TO_SELF | DVM_RXON_AUTO | DVM_RXON_24GHZ));
    dvm_send_rxon();
    dvm_add_bcast_node(is_5g);
 }
@@ -1206,6 +1334,8 @@ int iwl6_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx)
 {
    if (klen != 16 || !g_dvm_sta_on)
       return -1;
+   if (!pairwise && g_dvmjoin == 18)
+      return 0;                                    /* DVMJOIN 18: skip HW GTK install, let sta.c decrypt group frames in SW */
    if (dvm_key_cmd(key, pairwise, idx, 0))
       return -2;
    if (pairwise) {
@@ -1223,12 +1353,13 @@ int iwl6_key_clear(USHORT pairwise, UCHAR idx)
 }
 
 /* Receive block ack (Linux iwl_sta_rx_agg_start/stop, OpenBSD iwn_ampdu_rx_start): the firmware answers the AP's
- * aggregates with block acks once the station has the TID; the frames are reordered by the host (sta.c). */
+ * aggregates with block acks once the station has the TID; the frames are reordered by the host (sta.c).
+ * MUST use iwl_cmd_async() because hw_ba_start/stop run inside hw_service() while g_svc_lock is held! */
 int iwl6_ba(UCHAR tid, USHORT ssn, USHORT start)
 {
    static dvm_node_t n;
 
-   if (!g_dvm_sta_on || g_dvmjoin != 16)           /* off by default: on the 6200 the firmware stopped answering and crashed after the first one; DVMJOIN 16 enables it */
+   if (!g_dvm_sta_on || g_dvmjoin == 16)           /* DVMJOIN 16: refuse RX BA for A/B comparison            */
       return -1;
    fmemset((UCHAR FAR *)&n, 0, sizeof(n));
    n.id = DVM_STA_BSS;
@@ -1241,7 +1372,7 @@ int iwl6_ba(UCHAR tid, USHORT ssn, USHORT start)
       n.flags = 0x10;                              /* STA_MODIFY_REMOVE_BA_TID                               */
       n.delba_tid = tid;
    }
-   return iwl_cmd1(DVM_CMD_ADD_NODE, (UCHAR FAR *)&n, sizeof(n)) ? -2 : 0;
+   return iwl_cmd_async(DVM_CMD_ADD_NODE, (UCHAR FAR *)&n, sizeof(n)) ? -2 : 0;
 }
 
 /* ---- transmit (mgmt + data) ------------------------------------------------------------------------------ */
@@ -1310,15 +1441,15 @@ static int dvm_tx_frame(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT ble
    t->data_ntries = 15;
    t->tid = (UCHAR)((!mgmt && hlen == 26 && (hdr[0] & 0x80)) ? 0 : DVM_NONQOS_TID);
    if (mgmt || eapol || sta == DVM_STA_BCAST) {
-      t->plcp = (UCHAR)(is_5g ? 0x0D : 10);
-      t->rflags = (UCHAR)((is_5g ? 0 : DVM_RFLAG_CCK) | DVM_RFLAG_ANT(txant));
+      dvm_set_rate(&t->plcp, &t->rflags, &t->xrflags,
+                   (UCHAR)(is_5g ? 0x0D : 10), (UCHAR)(is_5g ? 0 : DVM_RFLAG_CCK), txant);
       if (mgmt)
          t->timeout = (USHORT)((sub == 0x00 || sub == 0x20) ? 3 : 2);
    } else {
       fl |= DVM_TX_LINKQ;                         /* use firmware BSS LQ retry table                        */
       t->linkq = 0;
-      t->plcp = (UCHAR)(is_5g ? 0x0D : 10);
-      t->rflags = (UCHAR)((is_5g ? 0 : DVM_RFLAG_CCK) | DVM_RFLAG_ANT(txant));
+      dvm_set_rate(&t->plcp, &t->rflags, &t->xrflags,
+                   (UCHAR)(is_5g ? 0x0D : 10), (UCHAR)(is_5g ? 0 : DVM_RFLAG_CCK), txant);
    }
    t->flags = fl;
    iwl_txq_kick_sta(QI_BE, idx, cmdlen, plen, totlen, sta, 1);
@@ -1357,4 +1488,8 @@ void iwl6_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), v
    ps(" cal="); ph(g_cal_len[0], 3); ps("/"); ph(g_cal_len[1], 3); ps("/"); ph(g_cal_len[2], 3); ps(" decfail-group="); ph(g_dvm_dec_mc, 4); ps(" decfail-laststatus="); ph(g_dvm_dec_last, 8); ps(" tx_iq_perd/dc="); ph(g_cal_len[3], 3); ps("/"); ph(g_cal_len[4], 3);
    ps(" crystal="); ph(g_dvm_crystal, 8); ps(" temp="); ph(g_dvm_temp, 4);
    ps(" chan="); ph(g_rxon.chan, 2); nl();
+   ps("DVMRS rung="); ph(g_dvm_rs_cur, 2); ps("/"); ph(g_dvm_lad_n, 2); ps(" mimo="); ph(g_dvm_lad_delim, 2);
+   ps(" plcp="); ph(g_dvm_rs_cur < g_dvm_lad_n ? g_dvm_lad[g_dvm_rs_cur].plcp : 0, 2);
+   ps(" fl="); ph(g_dvm_rs_cur < g_dvm_lad_n ? ((ULONG)g_dvm_lad[g_dvm_rs_cur].rflags | ((ULONG)g_dvm_lad[g_dvm_rs_cur].xrflags << 8)) : 0UL, 4);
+   ps(" up="); ph(g_dvm_rs_up, 4); ps(" down="); ph(g_dvm_rs_down, 4); ps(" ok%="); ph(g_dvm_rs_pct, 3); nl();
 }

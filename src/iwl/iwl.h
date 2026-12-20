@@ -1357,6 +1357,7 @@ void   iwl6_leave(void);
 int    iwl6_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx);
 int    iwl6_key_clear(USHORT pairwise, UCHAR idx);
 int    iwl6_ba(UCHAR tid, USHORT ssn, USHORT start);   /* receive block-ack session: station modify with ADDBA / DELBA */
+void   iwl6_rs_tick(void);                             /* host rate adaptation tick for DVM (called from rs_tick) */
 int    iwl6_mgmt_tx(UCHAR FAR *f, USHORT len);
 int    iwl6_data_tx(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT flags);
 void   iwl6_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), void (*nl)(void));

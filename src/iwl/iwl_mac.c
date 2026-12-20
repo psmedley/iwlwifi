@@ -524,8 +524,12 @@ void rs_tick(void)                                /* service path, after every r
    ULONG  now;
    USHORT tot, pct, last, old;
 
-   if (!g_cfg || IWL_IS_3945(g_cfg->family) || IWL_IS_DVM(g_cfg->family))
+   if (!g_cfg || IWL_IS_3945(g_cfg->family))
       return;
+   if (IWL_IS_DVM(g_cfg->family)) {
+      iwl6_rs_tick();
+      return;
+   }
    if (!g_rateadapt || !g_assoc_on || g_lad_n < 2)
       return;
    now = dd_ms();

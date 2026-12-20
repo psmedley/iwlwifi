@@ -2108,6 +2108,8 @@ int iwl39_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx)
 {
    if (klen != 16 || !g_wpi_sta_on)
       return -1;
+   if (!pairwise && g_wpigkey == 0)
+      return 0;                                    /* OpenBSD wpi: HW unicast CCMP only; group frames decrypted in SW (sta.c) */
    if (wpi_key_cmd(key, pairwise, idx, 0))
       return -2;
    if (pairwise) {
@@ -2119,7 +2121,7 @@ int iwl39_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx)
 
 int iwl39_key_clear(USHORT pairwise, UCHAR idx)
 {
-   if (!g_wpi_sta_on)
+   if (!g_wpi_sta_on || (!pairwise && g_wpigkey == 0))
       return 0;
    return wpi_key_cmd((UCHAR FAR *)g_wpi_ptk, pairwise, idx, 1);
 }

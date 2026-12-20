@@ -37,6 +37,9 @@ UCHAR g_probetest;
 USHORT g_joff, g_juni, g_pjoin, g_jcap_n, g_jcap_bcn, g_jcap_all, g_jcap_ctl, g_jcap_tous, g_prsp24, g_prsp5;
 USHORT g_rx_8023, g_tx_8023;
 USHORT g_rx_eapol, g_rx_ndis, g_rx_nobuf, g_rx_data, g_rx_drop[8], g_tx_data, g_tx_busy;
+USHORT g_rx_swdec, g_rx_swdecfail;
+static UCHAR  g_sw_gtk[4][16], g_sw_gtk_ok[4];
+static UCHAR  g_sw_ptk[16], g_sw_ptk_ok;
 
 static USHORT g_auth_rx, g_auth_status, g_assoc_rx, g_assoc_status, g_assoc_aid, g_assoc_caps, g_assoc_reslen;
 static UCHAR  g_assoc_res[192];
@@ -915,6 +918,203 @@ static void rx_eth(UCHAR FAR *eth, USHORT len)
    ndis_rx_put(h, len);
 }
 
+/* ---- Software AES-128-CCMP RX decryptor (fallback for 3945/5100/any card without HW GTK decrypt) ------- */
+/* CCMP_PURE_BEGIN */
+static const UCHAR g_aes_sbox[256] = {
+   0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
+   0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
+   0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+   0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
+   0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
+   0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+   0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
+   0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
+   0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+   0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
+   0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
+   0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+   0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
+   0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
+   0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+   0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16
+};
+
+static UCHAR aes_xtime(UCHAR x)
+{
+   return (UCHAR)((x << 1) ^ ((x & 0x80) ? 0x1B : 0));
+}
+
+static void aes128_expand(const UCHAR *key, UCHAR *rk)
+{
+   static const UCHAR rcon[10] = { 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36 };
+   USHORT i;
+
+   for (i = 0; i < 16; i++)
+      rk[i] = key[i];
+   for (i = 16; i < 176; i += 4) {
+      UCHAR t0 = rk[i - 4], t1 = rk[i - 3], t2 = rk[i - 2], t3 = rk[i - 1];
+
+      if ((i & 15) == 0) {
+         UCHAR tmp = t0;
+         t0 = (UCHAR)(g_aes_sbox[t1] ^ rcon[(i >> 4) - 1]);
+         t1 = g_aes_sbox[t2];
+         t2 = g_aes_sbox[t3];
+         t3 = g_aes_sbox[tmp];
+      }
+      rk[i + 0] = (UCHAR)(rk[i - 16] ^ t0);
+      rk[i + 1] = (UCHAR)(rk[i - 15] ^ t1);
+      rk[i + 2] = (UCHAR)(rk[i - 14] ^ t2);
+      rk[i + 3] = (UCHAR)(rk[i - 13] ^ t3);
+   }
+}
+
+static void aes128_enc(const UCHAR *rk, const UCHAR *in, UCHAR *out)
+{
+   UCHAR s[16], t;
+   USHORT r, i;
+
+   for (i = 0; i < 16; i++)
+      s[i] = (UCHAR)(in[i] ^ rk[i]);
+
+   for (r = 1; r <= 10; r++) {
+      const UCHAR *k = rk + (r << 4);
+
+      for (i = 0; i < 16; i++)
+         s[i] = g_aes_sbox[s[i]];
+      /* ShiftRows */
+      t = s[1];  s[1] = s[5];   s[5] = s[9];   s[9] = s[13]; s[13] = t;
+      t = s[2];  s[2] = s[10];  s[10] = t;
+      t = s[6];  s[6] = s[14];  s[14] = t;
+      t = s[15]; s[15] = s[11]; s[11] = s[7];  s[7] = s[3];  s[3] = t;
+
+      if (r < 10) {                               /* MixColumns */
+         for (i = 0; i < 16; i += 4) {
+            UCHAR a = s[i], b = s[i + 1], c = s[i + 2], d = s[i + 3];
+            UCHAR e = (UCHAR)(a ^ b ^ c ^ d);
+
+            s[i + 0] = (UCHAR)(a ^ e ^ aes_xtime((UCHAR)(a ^ b)));
+            s[i + 1] = (UCHAR)(b ^ e ^ aes_xtime((UCHAR)(b ^ c)));
+            s[i + 2] = (UCHAR)(c ^ e ^ aes_xtime((UCHAR)(c ^ d)));
+            s[i + 3] = (UCHAR)(d ^ e ^ aes_xtime((UCHAR)(d ^ a)));
+         }
+      }
+      for (i = 0; i < 16; i++)
+         s[i] ^= k[i];
+   }
+   for (i = 0; i < 16; i++)
+      out[i] = s[i];
+}
+
+/* IEEE 802.11i CCMP (AES-128-CCM, M=8, L=2) in-place decryption + MIC verification.
+ * f[0..len-1]: full 802.11 data frame (hl bytes header, 8 bytes CCMP IV, plen bytes payload, 8 bytes MIC).
+ * Returns 0 on valid MIC (payload decrypted in-place at f + hl + 8), -1 on error. */
+static int ccmp_decrypt_frame(const UCHAR *key, UCHAR *f, USHORT hl, USHORT len)
+{
+   static UCHAR rk[176];
+   UCHAR  aad[32], nonce[13], blk[16], x[16], s0[16], tag[8];
+   UCHAR  fc0, fc1, tid = 0, diff = 0;
+   USHORT a4, qos, aad_len, plen, off, i, ctr, n;
+   UCHAR *iv, *p;
+
+   if (len < (USHORT)(hl + 16))
+      return -1;
+   iv = f + hl;
+   if (!(iv[3] & 0x20))                           /* ExtIV must be set for CCMP */
+      return -1;
+
+   a4  = (USHORT)((f[1] & 3) == 3);
+   qos = (USHORT)((f[0] & 0x8C) == 0x88);
+   fc0 = (UCHAR)(f[0] & 0x8F);                    /* Data: mask subtype bits 4..6 */
+   fc1 = (UCHAR)((f[1] & 0xC7) | 0x40);           /* mask Retry/PM/MoreData, set Protected */
+   if (qos)
+      fc1 &= (UCHAR)~0x80;                        /* mask Order bit on QoS Data */
+
+   for (i = 0; i < 32; i++)
+      aad[i] = 0;
+   aad_len = (USHORT)(22 + (a4 ? 6 : 0) + (qos ? 2 : 0));
+   aad[0] = (UCHAR)(aad_len >> 8);
+   aad[1] = (UCHAR)aad_len;
+   aad[2] = fc0;
+   aad[3] = fc1;
+   for (i = 0; i < 18; i++)
+      aad[4 + i] = f[4 + i];                      /* A1, A2, A3 */
+   aad[22] = (UCHAR)(f[22] & 0x0F);               /* fragment # only */
+   aad[23] = 0;
+   off = 24;
+   if (a4) {
+      for (i = 0; i < 6; i++)
+         aad[off + i] = f[24 + i];
+      off = 30;
+   }
+   if (qos) {
+      tid = (UCHAR)(f[a4 ? 30 : 24] & 0x0F);
+      aad[off] = tid;
+   }
+
+   nonce[0] = tid;
+   for (i = 0; i < 6; i++)
+      nonce[1 + i] = f[10 + i];                   /* A2 */
+   nonce[7]  = iv[7];
+   nonce[8]  = iv[6];
+   nonce[9]  = iv[5];
+   nonce[10] = iv[4];
+   nonce[11] = iv[1];
+   nonce[12] = iv[0];
+
+   plen = (USHORT)(len - hl - 16);
+   aes128_expand(key, rk);
+
+   /* S_0 decrypts the 8-byte MIC at f + len - 8 */
+   blk[0] = 0x01;
+   for (i = 0; i < 13; i++)
+      blk[1 + i] = nonce[i];
+   blk[14] = 0;
+   blk[15] = 0;
+   aes128_enc(rk, blk, s0);
+   for (i = 0; i < 8; i++)
+      tag[i] = (UCHAR)(f[len - 8 + i] ^ s0[i]);
+
+   /* CTR decrypt payload in-place */
+   p = f + hl + 8;
+   ctr = 1;
+   for (off = 0; off < plen; off = (USHORT)(off + 16)) {
+      blk[14] = (UCHAR)(ctr >> 8);
+      blk[15] = (UCHAR)ctr;
+      aes128_enc(rk, blk, s0);
+      n = (USHORT)((plen - off < 16) ? (plen - off) : 16);
+      for (i = 0; i < n; i++)
+         p[off + i] ^= s0[i];
+      ctr++;
+   }
+
+   /* CBC-MAC over B_0, AAD (2 blocks = 32 bytes), and decrypted plaintext */
+   blk[0] = 0x59;                                 /* Adata=1, M'=3 (8B MIC), L'=1 (2B len) */
+   for (i = 0; i < 13; i++)
+      blk[1 + i] = nonce[i];
+   blk[14] = (UCHAR)(plen >> 8);
+   blk[15] = (UCHAR)plen;
+   aes128_enc(rk, blk, x);
+
+   for (i = 0; i < 16; i++)
+      x[i] ^= aad[i];
+   aes128_enc(rk, x, x);
+   for (i = 0; i < 16; i++)
+      x[i] ^= aad[16 + i];
+   aes128_enc(rk, x, x);
+
+   for (off = 0; off < plen; off = (USHORT)(off + 16)) {
+      n = (USHORT)((plen - off < 16) ? (plen - off) : 16);
+      for (i = 0; i < n; i++)
+         x[i] ^= p[off + i];
+      aes128_enc(rk, x, x);
+   }
+
+   for (i = 0; i < 8; i++)
+      diff |= (UCHAR)(x[i] ^ tag[i]);
+   return diff ? -1 : 0;
+}
+/* CCMP_PURE_END */
+
 /* An 802.11 frame from the air (FCS removed). Service path: must not block. */
 void sta_rx_frame(UCHAR FAR *f, USHORT len, UCHAR chan, short rssi, USHORT rxflags, ULONG rxtime)
 {
@@ -985,8 +1185,27 @@ void sta_rx_frame(UCHAR FAR *f, USHORT len, UCHAR chan, short rssi, USHORT rxfla
    }
    if (fc1 & 0x40) {                                   /* protected                                         */
       if (!(rxflags & RXF_DECRYPTED)) {
-         g_rx_drop[3]++;
-         return;
+         const UCHAR *swk = (const UCHAR *)0;
+
+         if (len >= (USHORT)(hl + 16) && (f[hl + 3] & 0x20)) {
+            if (f[4] & 1) {
+               UCHAR kid = (UCHAR)((f[hl + 3] >> 6) & 3);
+
+               if (g_sw_gtk_ok[kid])
+                  swk = g_sw_gtk[kid];
+            } else if (g_sw_ptk_ok) {
+               swk = g_sw_ptk;
+            }
+         }
+         if (swk && ccmp_decrypt_frame(swk, f, hl, len) == 0) {
+            g_rx_swdec++;
+            rxflags |= RXF_DECRYPTED;
+         } else {
+            if (swk)
+               g_rx_swdecfail++;
+            g_rx_drop[3]++;
+            return;
+         }
       }
       hl += 8;                                         /* CCMP header; the 8-byte MIC is at the end         */
       if (!(rxflags & RXF_MIC_STRIPPED)) {
@@ -1281,6 +1500,8 @@ void sta_leave(void)
    if (g_joined)
       tx_deauth();
    g_joined = g_authorized = g_ptk_on = 0;
+   g_sw_ptk_ok = 0;
+   fmemset((UCHAR FAR *)g_sw_gtk_ok, 0, sizeof(g_sw_gtk_ok));
    ba_reset_all();
    atx_reset();
    g_jht = 0;
@@ -1313,8 +1534,15 @@ int sta_key_add(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx)
    if (hw_key_set(key, 16, pairwise, idx))
       return -3;
    if (pairwise) {
+      fmemcpy((UCHAR FAR *)g_sw_ptk, key, 16);
+      g_sw_ptk_ok = 1;
       g_ptk_on = 1;
       g_authorized = 1;
+   } else {
+      UCHAR kid = (UCHAR)(idx & 3);
+
+      fmemcpy((UCHAR FAR *)g_sw_gtk[kid], key, 16);
+      g_sw_gtk_ok[kid] = 1;
    }
    return 0;
 }
@@ -1324,5 +1552,6 @@ int sta_key_remove(USHORT pairwise, UCHAR idx)
    if (!g_joined || !pairwise)
       return 0;                                           /* group keys are replaced, not removed              */
    g_ptk_on = 0;
+   g_sw_ptk_ok = 0;
    return hw_key_clear(1, idx);
 }
