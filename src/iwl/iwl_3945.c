@@ -1507,6 +1507,9 @@ static void wpi_rate_update(UCHAR retrycnt, int ok)
    g_wpi_rt_ok = g_wpi_rt_retry = g_wpi_rt_fail = 0;
 }
 
+static USHORT g_wpi_nocip_mc, g_wpi_nocip_uc, g_wpi_decf_mc;   /* protected frames the hardware did not decrypt: group / unicast; decrypt failures on group frames */
+static ULONG  g_wpi_nocip_last, g_wpi_decf_last;
+
 static void wpi_rx_done(UCHAR *buf)
 {
    wpi_rx_stat_t *stat;
@@ -1536,9 +1539,18 @@ static void wpi_rx_done(UCHAR *buf)
    if ((f[1] & 0x40) && (tflags & WPI_RX_CIPHER_MASK) == WPI_RX_CIPHER_CCMP) {
       if ((tflags & WPI_RX_DECRYPT_MASK) != WPI_RX_DECRYPT_OK) {
          g_rx_decfail++;
+         if (f[4] & 1)
+            g_wpi_decf_mc++;
+         g_wpi_decf_last = tflags;
          return;
       }
       fl |= RXF_DECRYPTED;
+   } else if (f[1] & 0x40) {
+      if (f[4] & 1)
+         g_wpi_nocip_mc++;
+      else
+         g_wpi_nocip_uc++;
+      g_wpi_nocip_last = tflags;
    }
    rssi = (short)((int)stat->rssi - WPI_RSSI_OFFSET);
    sta_rx_frame((UCHAR FAR *)f, flen, (UCHAR)(head->chan & 0xFFU), rssi, fl, tail->tsf_lo);
@@ -2239,7 +2251,9 @@ void iwl39_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), 
    ps(" RXCUR="); ph(g_wpi_rxcur, 2); ps(" LASTCODE="); ph(g_wpi_last_code, 2);
    ps(" CMDTO="); ph(g_wpi_cmd_to, 4); ps(" FWERR="); ph(g_fw_error, 4); ps(" HWERR="); ph(g_hw_err, 4); nl();
    ps("SCAN n="); ph(g_scan_n, 4); ps(" MPDU="); ph(g_rx_mpdu, 4); ps(" CRC="); ph(g_rx_crc, 4);
-   ps(" DECFAIL="); ph(g_rx_decfail, 4); ps(" TXOK="); ph(g_tx_ok, 4); ps(" TXFAIL="); ph(g_tx_fail, 4);
+   ps(" decfail-group="); ph(g_wpi_decf_mc, 4); ps(" decfail-laststatus="); ph(g_wpi_decf_last, 8);
+   ps(" notdecrypted group/unicast="); ph(g_wpi_nocip_mc, 4); ps("/"); ph(g_wpi_nocip_uc, 4); ps(" notdecrypted-laststatus="); ph(g_wpi_nocip_last, 8); nl();
+   ps("RXFAIL DECFAIL="); ph(g_rx_decfail, 4); ps(" TXOK="); ph(g_tx_ok, 4); ps(" TXFAIL="); ph(g_tx_fail, 4);
    ps(" TXQ="); ph(g_wpi_tx_queued, 2); ps(" TXLAST="); ph(g_tx_last_st, 2); ps("/"); ph(g_tx_last_fail, 2); nl();
    ps("CMDS="); ph(g_wpi_clog_n, 4); ps(" (code/rc):");
    n = g_wpi_clog_n;
