@@ -2071,6 +2071,8 @@ void iwl39_leave(void)
    wpi_set_led(20, 2);
 }
 
+UCHAR g_wpigkey;                                /* PROTOCOL.INI WPIGKEY (3945 group key variants): 1 zero address (old), 2 on the AP's station, 3 on the broadcast station with the AP's address */
+
 static int wpi_key_cmd(UCHAR FAR *key, USHORT pairwise, UCHAR idx, USHORT remove)
 {
    static wpi_node_t n;
@@ -2078,6 +2080,14 @@ static int wpi_key_cmd(UCHAR FAR *key, USHORT pairwise, UCHAR idx, USHORT remove
 
    fmemset((UCHAR FAR *)&n, 0, sizeof(n));
    n.id      = (UCHAR)(pairwise ? WPI_ID_BSS : WPI_ID_BROADCAST);
+   if (!pairwise && g_wpigkey == 2)
+      n.id = WPI_ID_BSS;                           /* WPIGKEY 2: the group key on the AP's own station entry */
+   if (g_wpigkey != 1) {                           /* Linux always sends the station's real address with a key update */
+      if (!pairwise && n.id == WPI_ID_BROADCAST && g_wpigkey != 3)
+         fmemset((UCHAR FAR *)n.macaddr, 0xFF, 6);
+      else
+         fmemcpy((UCHAR FAR *)n.macaddr, (UCHAR FAR *)g_jbssid, 6);
+   }
    n.control = WPI_NODE_UPDATE;
    n.flags   = WPI_FLAG_SET_KEY;
    n.kid     = (UCHAR)(pairwise ? 0 : (1 + (idx & 3)));
@@ -2236,6 +2246,7 @@ void iwl39_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), 
    USHORT i, n, first;
 
    ps("FWVER="); ps(g_fw.version); ps(" BOOTLEN="); ph(g_fw.boot_len, 4); nl();
+   ps("WPIGKEY="); ph(g_wpigkey, 1); nl();
    ps("WPI3945 HWREV="); ph(g_hw_rev, 8); ps(" PCIREV="); ph(g_pci_rev, 2);
    ps(" cap="); ph(g_wpi_cap, 2); ps(" rev="); ph(g_wpi_rev, 4); ps(" type="); ph(g_wpi_type, 2);
    ps(" dom="); ps(g_wpi_domain); ps(" temp="); ph((ULONG)g_wpi_temp, 8); nl();

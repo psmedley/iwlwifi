@@ -618,6 +618,12 @@ static void pi_line(char *l)
             g_dvmjoin = (UCHAR)(g_dvmjoin * 10 + (*v++ - '0'));
          return;
       }
+      if (eqn(k, (USHORT)(e - k), "wpigkey")) {          /* 3945: group key placement variants (diagnostic) */
+         extern UCHAR g_wpigkey;
+         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
+         g_wpigkey = (UCHAR)(*v - '0');
+         return;
+      }
       if (eqn(k, (USHORT)(e - k), "teoff")) {
          extern UCHAR g_teoff;
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
