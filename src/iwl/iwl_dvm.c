@@ -958,7 +958,7 @@ int iwl6_join_prepare(struct net_s *n)
 /* two spatial streams: two transmit and two receive chains, the AP receives MCS 8-15, PROTOCOL.INI STREAMS allows it */
 static int dvm_two_streams(void)
 {
-   return g_jht && g_dvm_ntx >= 2 && g_dvm_nrx >= 2 && g_maxnss >= 2 && g_jht_mcs[1] != 0 && g_dvmjoin != 17;
+   return g_jht && g_dvm_ntx >= 2 && g_dvm_nrx >= 2 && g_maxnss >= 2 && g_jht_mcs[1] != 0 && g_dvmjoin == 17;   /* opt-in: the 6200 firmware asserted at the link-quality command with the MCS 12-15 entries */
 }
 
 static int dvm_set_bss_lq(void)
