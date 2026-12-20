@@ -1213,7 +1213,7 @@ int iwl6_ba(UCHAR tid, USHORT ssn, USHORT start)
 {
    static dvm_node_t n;
 
-   if (!g_dvm_sta_on || g_dvmjoin == 16)           /* DVMJOIN 16: keep refusing, for comparison */
+   if (!g_dvm_sta_on || g_dvmjoin != 16)           /* off by default: on the 6200 the firmware stopped answering and crashed after the first one; DVMJOIN 16 enables it */
       return -1;
    fmemset((UCHAR FAR *)&n, 0, sizeof(n));
    n.id = DVM_STA_BSS;
