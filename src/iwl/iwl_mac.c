@@ -854,8 +854,10 @@ static int ba_cmd(UCHAR tid, USHORT ssn, USHORT win, USHORT start)
 
 int hw_ba_start(UCHAR tid, USHORT ssn, USHORT win)
 {
-   if (IWL_IS_3945(g_cfg->family) || IWL_IS_DVM(g_cfg->family))
+   if (IWL_IS_3945(g_cfg->family))
       return -1;
+   if (IWL_IS_DVM(g_cfg->family))
+      return iwl6_ba(tid, ssn, 1);
    if (IWL_IS_GEN2(g_cfg->family) && g_ax_ba != 1)   /* AX200/AX210: receive block-ack sessions unless PROTOCOL.INI AX200BA = 0 */
       return -1;
    return ba_cmd(tid, ssn, win, 1);
@@ -863,8 +865,10 @@ int hw_ba_start(UCHAR tid, USHORT ssn, USHORT win)
 
 int hw_ba_stop(UCHAR tid)
 {
-   if (IWL_IS_3945(g_cfg->family) || IWL_IS_DVM(g_cfg->family))
+   if (IWL_IS_3945(g_cfg->family))
       return 0;
+   if (IWL_IS_DVM(g_cfg->family))
+      return iwl6_ba(tid, 0, 0);
    return ba_cmd(tid, 0, 0, 0);
 }
 

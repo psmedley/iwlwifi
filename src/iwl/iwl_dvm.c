@@ -1207,6 +1207,28 @@ int iwl6_key_clear(USHORT pairwise, UCHAR idx)
    return dvm_key_cmd((UCHAR FAR *)g_dvm_ptk, pairwise, idx, 1);
 }
 
+/* Receive block ack (Linux iwl_sta_rx_agg_start/stop, OpenBSD iwn_ampdu_rx_start): the firmware answers the AP's
+ * aggregates with block acks once the station has the TID; the frames are reordered by the host (sta.c). */
+int iwl6_ba(UCHAR tid, USHORT ssn, USHORT start)
+{
+   static dvm_node_t n;
+
+   if (!g_dvm_sta_on || g_dvmjoin == 16)           /* DVMJOIN 16: keep refusing, for comparison */
+      return -1;
+   fmemset((UCHAR FAR *)&n, 0, sizeof(n));
+   n.id = DVM_STA_BSS;
+   n.control = DVM_NODE_UPDATE;
+   if (start) {
+      n.flags = 0x08;                              /* STA_MODIFY_ADD_BA_TID                                  */
+      n.addba_tid = tid;
+      n.addba_ssn = ssn;
+   } else {
+      n.flags = 0x10;                              /* STA_MODIFY_REMOVE_BA_TID                               */
+      n.delba_tid = tid;
+   }
+   return iwl_cmd1(DVM_CMD_ADD_NODE, (UCHAR FAR *)&n, sizeof(n)) ? -2 : 0;
+}
+
 /* ---- transmit (mgmt + data) ------------------------------------------------------------------------------ */
 static int dvm_tx_frame(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT protect, USHORT mgmt, USHORT eapol)
 {
