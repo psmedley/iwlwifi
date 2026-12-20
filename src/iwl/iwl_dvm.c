@@ -72,6 +72,8 @@ static UCHAR  g_dvm_otp, g_dvm_cal_ver;
 static USHORT g_dvm_rfcfg, g_dvm_temp;
 static ULONG  g_dvm_crystal;
 static UCHAR  g_dvm_txmask = 3, g_dvm_rxmask = 3;
+static USHORT g_dvm_dec_mc;                     /* decryption failures on group-addressed frames */
+static ULONG  g_dvm_dec_last;                   /* RX status word of the last decryption failure */
 static UCHAR  g_dvm_ntx = 2, g_dvm_nrx = 2;
 UCHAR g_dvmjoin;                                /* PROTOCOL.INI DVMJOIN: 1 no CTS-to-self, 2 timing after the RXON, 3 forced RX chain, 4 RXON without the associated state, 5 AID only, 6 ASSOC bit only, 7 associated plus beacon-aware */
 
@@ -773,6 +775,9 @@ void iwl6_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
          if ((f[1] & 0x40) && (st & 0x00000700UL) == 0x00000200UL) {
             if ((st & 0x00001800UL) != 0x00001800UL || !(st & 0x00000040UL)) {
                g_rx_decfail++;
+               if (f[4] & 1)
+                  g_dvm_dec_mc++;                  /* group-addressed (broadcast/multicast) frame */
+               g_dvm_dec_last = st;
                break;
             }
             fl |= RXF_DECRYPTED;
@@ -1312,7 +1317,7 @@ void iwl6_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), v
       nl();
    }
    ps("DVM6000 dvmjoin="); ph(g_dvmjoin, 1); ps(" otp="); ph(g_dvm_otp, 1); ps(" rfcfg="); ph(g_dvm_rfcfg, 4);
-   ps(" cal="); ph(g_cal_len[0], 3); ps("/"); ph(g_cal_len[1], 3); ps("/"); ph(g_cal_len[2], 3); ps(" tx_iq_perd/dc="); ph(g_cal_len[3], 3); ps("/"); ph(g_cal_len[4], 3);
+   ps(" cal="); ph(g_cal_len[0], 3); ps("/"); ph(g_cal_len[1], 3); ps("/"); ph(g_cal_len[2], 3); ps(" decfail-group="); ph(g_dvm_dec_mc, 4); ps(" decfail-laststatus="); ph(g_dvm_dec_last, 8); ps(" tx_iq_perd/dc="); ph(g_cal_len[3], 3); ps("/"); ph(g_cal_len[4], 3);
    ps(" crystal="); ph(g_dvm_crystal, 8); ps(" temp="); ph(g_dvm_temp, 4);
    ps(" chan="); ph(g_rxon.chan, 2); nl();
 }
