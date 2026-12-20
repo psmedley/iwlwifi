@@ -955,6 +955,12 @@ int iwl6_join_prepare(struct net_s *n)
    return 0;
 }
 
+/* two spatial streams: two transmit and two receive chains, the AP receives MCS 8-15, PROTOCOL.INI STREAMS allows it */
+static int dvm_two_streams(void)
+{
+   return g_jht && g_dvm_ntx >= 2 && g_dvm_nrx >= 2 && g_maxnss >= 2 && g_jht_mcs[1] != 0 && g_dvmjoin != 17;
+}
+
 static int dvm_set_bss_lq(void)
 {
    static const UCHAR ofdm_plcp[8] = { 0x0D, 0x0F, 0x05, 0x07, 0x09, 0x0B, 0x01, 0x03 };
@@ -974,7 +980,15 @@ static int dvm_set_bss_lq(void)
    lq.ampdu_limit = 4000;
 
    if (g_jht) {
-      for (k = 7; k >= 0 && i < 16; k--) {
+      if (dvm_two_streams()) {                    /* MCS 15..12: the second spatial stream, on the dual-stream antennas */
+         for (k = 15; k >= 12; k--) {
+            lq.retry[i].plcp = (UCHAR)k;
+            lq.retry[i].rflags = (UCHAR)(DVM_RFLAG_MCS | DVM_RFLAG_ANT(lq.antmsk_2stream) |
+                                         ((g_j40 && i < 2) ? DVM_RFLAG_HT40 : 0));
+            i++;
+         }
+      }
+      for (k = 7; k >= 0 && i < (USHORT)(dvm_two_streams() ? 10 : 16); k--) {
          lq.retry[i].plcp = (UCHAR)k;
          lq.retry[i].rflags = (UCHAR)(DVM_RFLAG_MCS | DVM_RFLAG_ANT(txant) |
                                       ((g_j40 && i < 2) ? DVM_RFLAG_HT40 : 0));
@@ -1017,6 +1031,7 @@ static int dvm_add_bss_node(void)
    if (iwl_cmd1(DVM_CMD_ADD_NODE, (UCHAR FAR *)&n, sizeof(n)))
       return -4;
    g_dvm_sta_on = 1;
+   g_jnss = (UCHAR)(dvm_two_streams() ? 2 : 1);
    if (dvm_set_bss_lq())
       return -5;
    return 0;
