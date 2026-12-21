@@ -791,7 +791,7 @@ void iwl6_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
             break;
          }
          if ((f[1] & 0x40) && (st & 0x00000700UL) == 0x00000200UL) {
-            if ((st & 0x00001800UL) != 0x00001800UL || !(st & 0x00000040UL)) {
+            if ((st & 0x00000840UL) != 0x00000840UL) {   /* 5000/6000 REPLY_RX_MPDU (0xC1): DEC_DONE (0x800) | MIC_OK (0x40); bit 12 is NOT a decrypt bit */
                g_rx_decfail++;
                if (f[4] & 1)
                   g_dvm_dec_mc++;                  /* group-addressed (broadcast/multicast) frame */
