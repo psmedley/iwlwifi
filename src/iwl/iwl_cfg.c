@@ -71,13 +71,14 @@ static const iwl_cfg_t cfg_3945 = { IWL_FAM_3945, IWL_NVM,     0, 1, 0U,     "iw
 static const iwl_cfg_t cfg_6205 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iwlwifi-6000g2a-6.ucode" };
 static const iwl_cfg_t cfg_6200 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iwlwifi-6000-4.ucode" };   /* 6000 series first generation (Centrino Advanced-N 6200): the pre-TLV firmware file, no temperature offset calibration */
 static const iwl_cfg_t cfg_5100 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iwlwifi-5000-5.ucode" };   /* 5000 series (WiFi Link 5100): the 6000 path, TLV firmware, no temperature offset calibration */
+static const iwl_cfg_t cfg_2200 = { IWL_FAM_6000, IWL_NVM,     0, 1, 0U,     "iwlwifi-2000-6.ucode" };   /* 2000 series (Centrino Wireless-N 2200): 6000 DVM path + RADIO_IQ_INVERT + temp offset calib v2 */
 static const iwl_cfg_t cfg_8260 = { IWL_FAM_8000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-8000C-36.ucode" };
 static const iwl_cfg_t cfg_8265 = { IWL_FAM_8000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-8265-36.ucode" };
 static const iwl_cfg_t cfg_7260 = { IWL_FAM_7000, IWL_NVM,     1, 1, 16384U, "iwlwifi-7260-17.ucode" };   /* the 7265 code path plus the interrupt coalescing work-around (host_int_oper) */
 static const iwl_cfg_t cfg_3160 = { IWL_FAM_7000, IWL_NVM,     1, 1, 16384U, "iwlwifi-3160-17.ucode" };
 static const iwl_cfg_t cfg_7265 = { IWL_FAM_7000, IWL_NVM,     0, 1, 16384U, "iwlwifi-7265D-29.ucode" };
 static const iwl_cfg_t cfg_3168 = { IWL_FAM_7000, IWL_NVM_SDP, 0, 1, 16384U, "iwlwifi-3168-29.ucode" };
-static const iwl_cfg_t cfg_9560 = { IWL_FAM_9000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-9000-pu-b0-jf-b0-46.ucode", 1 };   /* CNVi, "Jefferson Peak" radio */
+static const iwl_cfg_t cfg_9560 = { IWL_FAM_9000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-9000-pu-b0-jf-b0-46.ucode", 1, (char *)0, 0, 0, 0, 650 };   /* CNVi, "Jefferson Peak" radio */
 static const iwl_cfg_t cfg_ax200 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-cc-a0-77.ucode", 0 };   /* firmware 77 (the file Linux 6.x and OpenBSD iwx use); firmware 50 still works: the command layouts follow the versions the file announces */
 static const iwl_cfg_t cfg_ax201_500 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-hr-b0-77.ucode", 1, (char *)0, 0, 1, 0, 500 };     /* CNVi: A0F0, 02F0, 06F0 (Harrison Peak / AX201) */
 static const iwl_cfg_t cfg_cml_quz_jf = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-jf-b0-77.ucode", 1, (char *)0, 0, 1, 0, 500 };    /* CNVi: 02F0, 06F0 (Jefferson Peak / 9461/9462/9560) */
@@ -103,6 +104,9 @@ static const iwl_dev_t g_devs[] = {
    { 0x4235, 0xFFFF, &cfg_5100, "Intel(R) WiFi Link 5300 AGN (experimental)" },
    { 0x4236, 0xFFFF, &cfg_5100, "Intel(R) WiFi Link 5300 AGN (experimental)" },
    { 0x4237, 0xFFFF, &cfg_5100, "Intel(R) WiFi Link 5100 AGN (experimental)" },
+   /* 2000 series (iwldvm / iwn: Centrino Wireless-N 2200 BGN) */
+   { 0x0890, 0xFFFF, &cfg_2200, "Intel(R) Centrino(R) Wireless-N 2200 BGN (experimental)" },
+   { 0x0891, 0xFFFF, &cfg_2200, "Intel(R) Centrino(R) Wireless-N 2200 BGN (experimental)" },
    /* 8000 family (Linux cfg/8000.c: iwl8260_cfg, iwl8265_cfg) */
    { 0x24F3, 0xFFFF, &cfg_8260, "Intel(R) Dual Band Wireless-AC 8260" },
    { 0x24F4, 0xFFFF, &cfg_8260, "Intel(R) Dual Band Wireless-AC 8260" },
@@ -119,8 +123,10 @@ static const iwl_dev_t g_devs[] = {
    { 0x3165, 0xFFFF, &cfg_7265, "Intel(R) Wireless 3165 (experimental)" },
    { 0x3166, 0xFFFF, &cfg_7265, "Intel(R) Wireless 3165 (experimental)" },
    { 0x24FB, 0xFFFF, &cfg_3168, "Intel(R) Wireless 3168 (experimental)" },
-   /* 9000 family: not driven yet (multi-queue receive) */
+   /* 9000 family (multi-queue receive: Wireless-AC 9260 Thunder Peak) */
    { 0x2526, 0xFFFF, &cfg_9260, "Intel(R) Wireless-AC 9260 (experimental)" },
+   { 0x271B, 0xFFFF, &cfg_9260, "Intel(R) Wireless-AC 9260 (experimental)" },
+   { 0x271C, 0xFFFF, &cfg_9260, "Intel(R) Wireless-AC 9260 (experimental)" },
    /* 22000 / AX210 families */
    { 0x2723, 0xFFFF, &cfg_ax200, "Intel(R) Wi-Fi 6 AX200 (scan only)" },
    { 0xA0F0, 0xFFFF, &cfg_ax201_500, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
@@ -239,6 +245,11 @@ char *hw_fw_alt_name(void)
 int hw_dvm_gen1(void)
 {
    return g_cfg == &cfg_6200 || g_cfg == &cfg_5100;
+}
+
+int hw_dvm_2000(void)
+{
+   return g_cfg == &cfg_2200;
 }
 
 /* The EEPROM antenna masks of these cards are known to be wrong; Linux (cfg/5000.c, cfg/6000.c) and OpenBSD override them. */

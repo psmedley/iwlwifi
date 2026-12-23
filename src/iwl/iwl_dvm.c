@@ -26,6 +26,7 @@
 #define EEPROM_CAL              0x067U
 #define EEPROM_CRYSTAL          0x128U
 #define EEPROM_TEMP             0x12AU
+#define EEPROM_RAWTEMP          0x12BU
 
 /* ---- DVM RXON / NODE / TX / RX flag constants ------------------------------------------------------------ */
 #define DVM_MODE_STA            3
@@ -71,7 +72,7 @@
 
 /* ---- module state ---------------------------------------------------------------------------------------- */
 static UCHAR  g_dvm_otp, g_dvm_cal_ver;
-static USHORT g_dvm_rfcfg, g_dvm_temp;
+static USHORT g_dvm_rfcfg, g_dvm_temp, g_dvm_rawtemp, g_dvm_volt;
 static ULONG  g_dvm_crystal;
 static UCHAR  g_dvm_txmask = 3, g_dvm_rxmask = 3;
 static USHORT g_dvm_dec_mc;                     /* decryption failures on group-addressed frames */
@@ -293,12 +294,15 @@ static int dvm_read_eeprom(void)
    }
 
    cal_base = prom_rd16(EEPROM_CAL);
-   if (prom_read((ULONG)cal_base, hdr, 4) == 0)
+   if (prom_read((ULONG)cal_base, hdr, 4) == 0) {
       g_dvm_cal_ver = hdr[0];
+      g_dvm_volt = get16((UCHAR FAR *)hdr + 2);
+   }
    g_nvm_version = (USHORT)g_dvm_cal_ver;
    if (prom_read((ULONG)cal_base + EEPROM_CRYSTAL, cry, 4) == 0)
       g_dvm_crystal = get32((UCHAR FAR *)cry);
    g_dvm_temp = prom_rd16((ULONG)cal_base + EEPROM_TEMP);
+   g_dvm_rawtemp = hw_dvm_2000() ? prom_rd16((ULONG)cal_base + EEPROM_RAWTEMP) : 0U;
 
    eeprom_unlock();
    return g_nvm_nchan ? 0 : -5;
@@ -325,6 +329,8 @@ void iwl6_nic_config(void)
    iwl_prph_set(PRPH_APMG_PS_CTRL_REG, APMG_PS_EARLY_PWROFF);
    if (hw_dvm_ipa())                              /* Centrino Advanced-N 6200 (6000i): 2x2 internal PA */
       iwl_set(CSR_GP_DRIVER_REG, 0x00000002UL);   /* CSR_GP_DRIVER_REG_BIT_RADIO_SKU_2x2_IPA */
+   if (hw_dvm_2000())                             /* 2000 series (Centrino Wireless-N 2200): radio IQ invert */
+      iwl_set(CSR_GP_DRIVER_REG, 0x00000080UL);   /* CSR_GP_DRIVER_REG_BIT_RADIO_IQ_INVER */
 }
 
 int iwl6_post_alive(ULONG sched_phys)
@@ -391,15 +397,30 @@ static int dvm_send_crystal_calib(void)
 
 static int dvm_send_temp_offset(void)
 {
-   static UCHAR c[8];
-   USHORT off = g_dvm_temp ? g_dvm_temp : 2700U;
+   if (hw_dvm_2000()) {                           /* 2000 series: 12-byte temp offset v2 (OpenBSD iwn2000_temp_offset_calib) */
+      static UCHAR c2[12];
+      USHORT hi = g_dvm_rawtemp ? g_dvm_temp    : 2700U;
+      USHORT lo = g_dvm_rawtemp ? g_dvm_rawtemp : 2700U;
 
-   fmemset((UCHAR FAR *)c, 0, sizeof(c));
-   c[0] = 18;                                     /* IWN6000_PHY_CALIB_TEMP_OFFSET                          */
-   c[2] = 1;
-   c[3] = 1;
-   put16((UCHAR FAR *)c + 4, off);
-   return iwl_cmd1(DVM_CMD_PHY_CALIB, (UCHAR FAR *)c, sizeof(c));
+      fmemset((UCHAR FAR *)c2, 0, sizeof(c2));
+      c2[0] = 18;                                 /* IWN2000_PHY_CALIB_TEMP_OFFSET                          */
+      c2[2] = 1;
+      c2[3] = 1;
+      put16((UCHAR FAR *)c2 + 4, hi);
+      put16((UCHAR FAR *)c2 + 6, lo);
+      put16((UCHAR FAR *)c2 + 8, g_dvm_volt);
+      return iwl_cmd1(DVM_CMD_PHY_CALIB, (UCHAR FAR *)c2, sizeof(c2));
+   } else {
+      static UCHAR c[8];
+      USHORT off = g_dvm_temp ? g_dvm_temp : 2700U;
+
+      fmemset((UCHAR FAR *)c, 0, sizeof(c));
+      c[0] = 18;                                  /* IWN6000_PHY_CALIB_TEMP_OFFSET                          */
+      c[2] = 1;
+      c[3] = 1;
+      put16((UCHAR FAR *)c + 4, off);
+      return iwl_cmd1(DVM_CMD_PHY_CALIB, (UCHAR FAR *)c, sizeof(c));
+   }
 }
 
 static int dvm_query_calib(void)
@@ -1487,6 +1508,9 @@ void iwl6_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), v
    ps("DVM6000 dvmjoin="); ph(g_dvmjoin, 1); ps(" otp="); ph(g_dvm_otp, 1); ps(" rfcfg="); ph(g_dvm_rfcfg, 4);
    ps(" cal="); ph(g_cal_len[0], 3); ps("/"); ph(g_cal_len[1], 3); ps("/"); ph(g_cal_len[2], 3); ps(" decfail-group="); ph(g_dvm_dec_mc, 4); ps(" decfail-laststatus="); ph(g_dvm_dec_last, 8); ps(" tx_iq_perd/dc="); ph(g_cal_len[3], 3); ps("/"); ph(g_cal_len[4], 3);
    ps(" crystal="); ph(g_dvm_crystal, 8); ps(" temp="); ph(g_dvm_temp, 4);
+   if (hw_dvm_2000()) {
+      ps(" rawtemp="); ph(g_dvm_rawtemp, 4); ps(" volt="); ph(g_dvm_volt, 4);
+   }
    ps(" chan="); ph(g_rxon.chan, 2); nl();
    ps("DVMRS rung="); ph(g_dvm_rs_cur, 2); ps("/"); ph(g_dvm_lad_n, 2); ps(" mimo="); ph(g_dvm_lad_delim, 2);
    ps(" plcp="); ph(g_dvm_rs_cur < g_dvm_lad_n ? g_dvm_lad[g_dvm_rs_cur].plcp : 0, 2);

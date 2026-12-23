@@ -6,11 +6,12 @@ The driver needs one file (or two on AX210/AX211: `.ucode` and `.pnvm`), placed 
 |---|---|---|
 | Intel PRO/Wireless 3945ABG (`8086:4222`, `4227`), experimental | `iwlwifi-3945-2.ucode` (150,100 bytes, firmware 15.32.2.9; v1 24-byte header) | linux-firmware |
 | Intel Centrino Advanced-N 6205 [Taylor Peak] (`8086:0082`, `0085`), experimental | `iwlwifi-6000g2a-6.ucode` (677,296 bytes, firmware 18.168.6.1) | linux-firmware `intel/iwlwifi/` |
+| Intel Centrino Wireless-N 2200 (`8086:0890`, `0891`), experimental | `iwlwifi-2000-6.ucode` (695,876 bytes, firmware 18.168.6.1) | linux-firmware `intel/iwlwifi/` |
 | Intel Centrino Advanced-N 6200 (`8086:422C`, `4239`), experimental | `iwlwifi-6000-4.ucode` (454,608 bytes, firmware 9.221.4.1; the old pre-TLV file format, which the driver reads itself) | linux-firmware |
 | Intel WiFi Link 5100 / 5300 (`8086:4232`, `4237` / `4235`, `4236`), experimental | `iwlwifi-5000-5.ucode` (340,696 bytes, firmware 8.83.5.1) | linux-firmware |
 | Intel Wireless 3160 (`8086:08B3`, `08B4`), experimental | `iwlwifi-3160-17.ucode` (918,268 bytes) | linux-firmware |
 | Intel Wireless 3168 (`8086:24FB`), experimental | `iwlwifi-3168-29.ucode` (1,036,276 bytes) | linux-firmware |
-| Intel Wireless-AC 9260 (`8086:2526`), experimental | `iwlwifi-9260-th-b0-jf-b0-46.ucode` (1,456,088 bytes) | linux-firmware |
+| Intel Wireless-AC 9260 [Thunder Peak] (`8086:2526`, `271B`, `271C`), experimental | `iwlwifi-9260-th-b0-jf-b0-46.ucode` (1,456,088 bytes) | linux-firmware |
 | Intel Wireless-AC 8260 (`8086:24F3`, `24F4`, `24F5`, `24F6`) | `iwlwifi-8000C-36.ucode` (2,425,084 bytes, firmware 36.c8e8e144.0) | linux-firmware `intel/iwlwifi/` |
 | Intel Wireless-AC 9560 (`8086:A370`, subsystem `4030`, CNVi) | `iwlwifi-9000-pu-b0-jf-b0-46.ucode` (1,519,568 bytes, firmware 46.7e3e4b69.0, the file Linux loads on this card) | linux-firmware `intel/iwlwifi/` |
 | Intel Wireless-N/AC 7260 (`8086:08B1`, `08B2`), experimental | `iwlwifi-7260-17.ucode` (1,049,340 bytes) | linux-firmware `intel/iwlwifi/` |

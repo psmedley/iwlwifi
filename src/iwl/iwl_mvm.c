@@ -532,6 +532,26 @@ static int ax200_unified(USHORT read_nvm)
    return 0;
 }
 
+static void send_soc_conf(void)
+{
+   static UCHAR soc[8];                            /* SOC_CONFIGURATION_CMD (SYSTEM_GROUP 1): discrete vs integrated CNVi */
+   ULONG soc_fl = 0UL;
+
+   fmemset((UCHAR FAR *)soc, 0, sizeof(soc));
+   if (!g_cfg->integrated) {
+      soc_fl = 1UL;                                /* SOC_CONFIG_CMD_FLAGS_DISCRETE                          */
+   } else {
+      if (g_cfg->ltr_delay)
+         soc_fl |= ((ULONG)g_cfg->ltr_delay << 2) & 0x0CUL;
+      if (g_cfg->low_latency)
+         soc_fl |= 2UL;                            /* SOC_CONFIG_CMD_FLAGS_LOW_LATENCY                       */
+   }
+   put32((UCHAR FAR *)soc + 0, soc_fl);
+   put32((UCHAR FAR *)soc + 4, (ULONG)g_cfg->xtal_latency);
+   if (iwl_cmd1(WIDE_ID(SYSTEM_GROUP, CMD_SOC_CONFIGURATION), (UCHAR FAR *)soc, 8))
+      tstr("[iwl: SOC configuration command refused]");
+}
+
 /* AX200: the runtime set-up after the second firmware start (Linux iwl_mvm_up), also repeated after a firmware crash. */
 static int ax200_runtime(void)
 {
@@ -542,24 +562,7 @@ static int ax200_runtime(void)
       return fail("AX200 stage 4: TX_ANT_CONFIGURATION failed", 0UL);
    if (send_bt_init())
       tstr("[iwl: BT coexistence command refused]");
-   {
-      static UCHAR soc[8];                         /* SOC_CONFIGURATION_CMD (SYSTEM_GROUP 1): discrete vs integrated CNVi */
-      ULONG soc_fl = 0UL;
-
-      fmemset((UCHAR FAR *)soc, 0, sizeof(soc));
-      if (!g_cfg->integrated) {
-         soc_fl = 1UL;                             /* SOC_CONFIG_CMD_FLAGS_DISCRETE                          */
-      } else {
-         if (g_cfg->ltr_delay)
-            soc_fl |= ((ULONG)g_cfg->ltr_delay << 2) & 0x0CUL;
-         if (g_cfg->low_latency)
-            soc_fl |= 2UL;                         /* SOC_CONFIG_CMD_FLAGS_LOW_LATENCY                       */
-      }
-      put32((UCHAR FAR *)soc + 0, soc_fl);
-      put32((UCHAR FAR *)soc + 4, (ULONG)g_cfg->xtal_latency);
-      if (iwl_cmd1(WIDE_ID(SYSTEM_GROUP, 1), (UCHAR FAR *)soc, 8))
-         tstr("[iwl: SOC configuration command refused]");
-   }
+   send_soc_conf();
    step(0x35);
    if (0 && add_aux_sta())                         /* iwx scans without an auxiliary station; its queue command crashes fw 50 */
       return fail("AX200 stage 4: the auxiliary station or its queue could not be created", (ULONG)g_q22_fail);
@@ -708,6 +711,8 @@ int hw_up(void)
    step(0x23);
    if (send_tx_ant() || iwl_phydb_send() || send_phy_cfg(UCODE_REGULAR) || send_bt_init())
       return fail("runtime configuration (antennas, PHY DB, PHY, BT) failed", 0UL);
+   if (FW_CAPA(CAPA_SOC_LATENCY_SUPPORT))
+      send_soc_conf();
    step(0x24);
    if (FW_CAPA(CAPA_DQA_SUPPORT)) {
       static UCHAR dqa[4];

@@ -296,8 +296,25 @@ int iwl_nvm_init(void)
       g_hw_mac[0] = u.b[3]; g_hw_mac[1] = u.b[2]; g_hw_mac[2] = u.b[1]; g_hw_mac[3] = u.b[0];
       u.l = a1;
       g_hw_mac[4] = u.b[1]; g_hw_mac[5] = u.b[0];
-   } else
+   } else if (g_cfg->family != IWL_FAM_9000)
       return -6;
+   if (!valid_mac((UCHAR FAR *)g_hw_mac) && g_cfg->family == IWL_FAM_9000) {
+      /* 9000 family (Linux cfg/9000.c mac_addr_from_csr = 0x380): strap then OTP CSR fallback */
+      a0 = iwl_rd(0x388);
+      a1 = iwl_rd(0x38C);
+      u.l = a0;
+      g_hw_mac[0] = u.b[3]; g_hw_mac[1] = u.b[2]; g_hw_mac[2] = u.b[1]; g_hw_mac[3] = u.b[0];
+      u.l = a1;
+      g_hw_mac[4] = u.b[1]; g_hw_mac[5] = u.b[0];
+      if (!valid_mac((UCHAR FAR *)g_hw_mac)) {
+         a0 = iwl_rd(0x380);
+         a1 = iwl_rd(0x384);
+         u.l = a0;
+         g_hw_mac[0] = u.b[3]; g_hw_mac[1] = u.b[2]; g_hw_mac[2] = u.b[1]; g_hw_mac[3] = u.b[0];
+         u.l = a1;
+         g_hw_mac[4] = u.b[1]; g_hw_mac[5] = u.b[0];
+      }
+   }
    if (!valid_mac((UCHAR FAR *)g_hw_mac))
       dd_err("the NVM holds no valid MAC address; set NETADDRESS in PROTOCOL.INI", 0UL);
    return 0;
