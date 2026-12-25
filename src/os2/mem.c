@@ -1,13 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * mem.c - Flat 32-bit DMA memory, physical MMIO mapping, and firmware blob storage (OS/2 KEE).
+ * mem.c - DMA memory, and firmware blob storage (MAC32 build).
  *
- * Uses KernVMAlloc + KernLinToPageList so DMA rings, RX buffers, BAR0 and firmware blobs all
- * live in flat 32-bit kernel address space with zero per-packet GDT selector remapping.
- * Only 5 GDT selectors are allocated at INIT: 4 for 16-bit NDIS ReceiveChain buffers and
- * 1 interrupt-safe scratch selector (g_scr_tx_sel) for NDIS TransmitChain physical blocks.
+ * DMA memory comes from the stack's driver-shell service svc->dma_alloc (resident, physically contiguous, under
+ * 4 GB, with its physical address): the rings and receive buffers of the cards, in 64 KB chunks carved by
+ * dma_get / dma_get_al, and the large blocks of dma_big_alloc. Firmware blobs are plain resident flat memory
+ * (KernVMAlloc), 64 KB blocks, not DMA.
  */
 #include "drv.h"
+#include "mac32.h"
+
+extern struct mac32 MAC32_CALL mac32_card;
+#define SVC (mac32_card.svc)
 
 #define NCHUNK      24                          /* 24 x 64 KB = 1.5 MB of contiguous DMA chunks */
 #define CHUNK_SZ    0x10000UL
@@ -18,13 +22,10 @@ static ULONG  g_cphys[NCHUNK];
 static USHORT g_cused[NCHUNK];
 static USHORT g_nchunk;
 
-USHORT g_ndis_rx_sel[4];
-USHORT g_scr_tx_sel;
-
 BLOB g_fwblob;
 BLOB g_pnvmblob;
 
-/* Allocate fixed (optionally physically contiguous) 32-bit flat memory with EARLYMEMINIT fallback */
+/* Resident flat memory for a firmware blob block (not DMA). */
 static int vmalloc_flat(ULONG size, ULONG extra_flags, void **out_va, ULONG *out_phys)
 {
    void *va = NULL;
@@ -32,6 +33,7 @@ static int vmalloc_flat(ULONG size, ULONG extra_flags, void **out_va, ULONG *out
    ULONG flags = KEE_VMA_FIXED | extra_flags | KEE_VMA_USEHIGHMEM;
    APIRET rc;
 
+   (void)out_phys;
    rc = KernVMAlloc(size, flags, &va, (void **)-1, &sel);
    if (rc == 87 && (flags & KEE_VMA_USEHIGHMEM)) {
       flags &= ~KEE_VMA_USEHIGHMEM;
@@ -39,36 +41,20 @@ static int vmalloc_flat(ULONG size, ULONG extra_flags, void **out_va, ULONG *out
    }
    if (rc != 0 || !va)
       return -1;
-   if (out_phys) {
-      KEEVMPageList pl;
-      ULONG nrpages = 0;
-
-      if (KernLinToPageList(va, 4096UL, &pl, &nrpages) != 0) {
-         KernVMFree(va);
-         return -2;
-      }
-      *out_phys = pl.addr;
-   }
    *out_va = va;
    return 0;
 }
 
-/* INIT: reserve the 5 GDT selectors for NDIS 16-bit interop and allocate contiguous DMA chunks. */
+/* INIT: reserve contiguous DMA chunks. */
 int mem_init(void)
 {
    USHORT i;
 
-   if (!g_init16 || rt_dh_alloc_gdt16(5))
-      return -1;
-   for (i = 0; i < 4; i++)
-      g_ndis_rx_sel[i] = g_init16->gdt_sels[i];
-   g_scr_tx_sel = g_init16->gdt_sels[4];
-
    for (i = 0; i < NCHUNK; i++) {
-      void *va = NULL;
-      ULONG ph = 0;
+      uint32_t ph = 0;
+      void    *va = SVC->dma_alloc(&mac32_card, CHUNK_SZ, 0, &ph);
 
-      if (vmalloc_flat(CHUNK_SZ, KEE_VMA_CONTIG, &va, &ph))
+      if (!va)
          break;
       g_cva[i]   = (UCHAR *)va;
       g_cphys[i] = ph;
@@ -96,6 +82,7 @@ int dma_get_al(USHORT size, USHORT align, DMA *d)
       g_cused[c] = (USHORT)(g_cused[c] + pad);
       d->va   = g_cva[c] + g_cused[c];
       d->phys = g_cphys[c] + g_cused[c];
+      d->size = 0;                              /* a carve of a chunk: never freed */
       g_cused[c] = (USHORT)(g_cused[c] + size);
       rt_setmem(d->va, 0, size);
       return 0;
@@ -121,56 +108,44 @@ USHORT dma_free_bytes(void)
 USHORT dma_nchunks(void) { return g_nchunk; }
 USHORT dma_chunk_free(USHORT c) { return (USHORT)(CHUNK_TOP - g_cused[c]); }
 
-/* Allocate a larger physically contiguous, page-aligned DMA block with permanent flat va. */
+/* Allocate a larger physically contiguous DMA block (page aligned, resident). */
 int dma_big_alloc(ULONG size, USHORT align, DMA *d)
 {
-   ULONG alloc_sz;
-   void *va = NULL;
-   ULONG ph = 0;
+   ULONG    alloc_sz;
+   uint32_t ph = 0;
+   void    *va;
 
-   (void)align;                                 /* KernVMAlloc is always 4096-byte page aligned */
+   (void)align;                                 /* svc->dma_alloc memory is page aligned */
    alloc_sz = (size + 4095UL) & ~4095UL;
    if (!alloc_sz)
       alloc_sz = 4096UL;
-   if (vmalloc_flat(alloc_sz, KEE_VMA_CONTIG, &va, &ph)) {
+   va = SVC->dma_alloc(&mac32_card, alloc_sz, 0, &ph);
+   if (!va) {
       d->va = NULL;
       d->phys = 0;
+      d->size = 0;
       return -1;
+   }
+   {
+      ULONG *z = (ULONG *)va, n = alloc_sz >> 2;
+
+      while (n--)                               /* svc->dma_alloc does not promise zeroed memory */
+         *z++ = 0;
    }
    d->va   = (UCHAR *)va;
    d->phys = ph;
+   d->size = alloc_sz;
    return 0;
 }
 
 void dma_big_free(DMA *d)
 {
    if (d && d->va) {
-      KernVMFree(d->va);
+      SVC->dma_free(&mac32_card, d->va, d->size);
       d->va = NULL;
       d->phys = 0;
+      d->size = 0;
    }
-}
-
-/* Task-time physical-to-linear mapping (same algorithm as uniaud32 __ioremap / iounmap). */
-void *phys_ioremap(ULONG phys, ULONG size)
-{
-   ULONG off  = phys & 0xFFFUL;
-   ULONG base = phys & ~0xFFFUL;
-   ULONG len  = (size + off + 0xFFFUL) & ~0xFFFUL;
-   void *va   = NULL;
-   short sel  = 0;
-
-   if (!len)
-      len = 4096UL;
-   if (KernVMAlloc(len, KEE_VMA_PHYS, &va, (void **)&base, &sel) != 0 || !va)
-      return NULL;
-   return (void *)((UCHAR *)va + off);
-}
-
-void phys_iounmap(void *va)
-{
-   if (va)
-      KernVMFree((void *)(((ULONG)va) & ~0xFFFUL));
 }
 
 /* ---- firmware blobs (flat 64 KB blocks, zero scratch selectors) --------------------- */

@@ -1,6 +1,10 @@
 # iwlwifi for OS/2 and ArcaOS
 
+> **Branch `mac32`:** this branch is the pure 32-bit version for OS2TCPIP's MAC32 interface (no NDIS 2, no 16-bit code of its own). It builds but has not been run; see [docs/MAC32.md](docs/MAC32.md) for what changed and what is missing against `main`.
+
 A native driver for **Intel Wireless-AC 7265, 8260 and 9560** WiFi adapters (and, experimentally, other family members) for OS/2 and ArcaOS, structured so that the other members of Linux's **iwlwifi** family can be added. It
+
+> **Branch `mac32`:** this branch is the pure 32-bit version for OS2TCPIP's MAC32 interface (no NDIS 2, no 16-bit code of its own). It builds but has not been run; see [docs/MAC32.md](docs/MAC32.md) for what changed and what is missing against `main`.
 has the same shape as the [QCA6174 driver](https://github.com/psmedley/qca6174) and the OS2World RTL drivers:
 
 * a **GenMAC-compatible device** (`\DEV\WRND32$`, DosDevIOCtl category 99h OID GET/SET), so the ArcaOS

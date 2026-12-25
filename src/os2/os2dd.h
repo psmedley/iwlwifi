@@ -93,40 +93,6 @@ typedef struct {
    USHORT sfn;
 } RP_OPENCLOSE;
 
-/* Shared DATA16 INIT block (MUST match init16_base layout in startup16.asm byte-for-byte!) */
-#define INIT16_GDT_MAX  16
-#define INIT16_PBUF_SZ  256
-#define INIT16_MBUF_SZ  1024
-#define INIT16_PATH_SZ  80
-#define INIT16_FBUF_SZ  4096
-typedef struct {
-   USHORT init_rc;
-   USHORT init_stop;
-   USHORT ndis_reg_rc;
-   USHORT proto_len;
-   USHORT msg_len;
-   USHORT opt_f;                /* out from INIT32_: 0=off (/NOFW), 1..3=/F1../F3          */
-   USHORT fw_kind;              /* in to FW_FEED32_: 1=ucode, 2=pnvm                       */
-   USHORT fw_len;               /* in to FW_FEED32_: 0xFFFF=begin, 1..4096=data, 0=eof     */
-   USHORT fw_rc;                /* out from FW_FEED32_: 0=ok, non-zero=Ring-0 error        */
-   USHORT fw_open_rc;           /* in to INIT32_DONE_: DOSOPEN rc for .ucode               */
-   USHORT fw_err;               /* in to INIT32_DONE_: read/alloc rc for .ucode            */
-   USHORT pnvm_open_rc;         /* in to INIT32_DONE_: DOSOPEN rc for .pnvm (if any)       */
-   USHORT pnvm_err;             /* in to INIT32_DONE_: read/alloc rc for .pnvm             */
-   USHORT gdt_sels[INIT16_GDT_MAX];
-   char   proto_buf[INIT16_PBUF_SZ];
-   char   msg_buf[INIT16_MBUF_SZ];
-   char   fw_path[INIT16_PATH_SZ];
-   char   fw_path_c[INIT16_PATH_SZ];
-   char   fw_alt[INIT16_PATH_SZ];
-   char   fw_alt_c[INIT16_PATH_SZ];
-   char   pnvm_path[INIT16_PATH_SZ];
-   char   pnvm_path_c[INIT16_PATH_SZ];
-   UCHAR  fw_buf[INIT16_FBUF_SZ];
-} INIT16_SHARED;
-
-#pragma pack(pop)
-
 /* Strategy command codes */
 #define CMD_INIT          0x00
 #define CMD_READ          0x04
@@ -143,21 +109,9 @@ typedef struct {
 #define ERROR_I24_BAD_COMMAND  0x0003
 #define ERROR_I24_GEN_FAILURE  0x000C
 
-/* ---- rt32.asm / end16.asm boundary markers for KernVMLock --------------------------- */
-extern UCHAR _OffBeginCS32[];
-extern UCHAR _OffFinalCS32[];
-extern UCHAR _OffBeginDS32[];
-extern UCHAR _OffFinalDS32[];
-#pragma aux _OffBeginCS32 "__OffBeginCS32"
-#pragma aux _OffFinalCS32 "__OffFinalCS32"
-#pragma aux _OffBeginDS32 "__OffBeginDS32"
-#pragma aux _OffFinalDS32 "__OffFinalDS32"
-
-/* ---- rt32.asm: 32-bit runtime, SMP, port I/O, and minimal DevHlp wrappers ----------- */
+/* ---- m32rt.c: flat 32-bit runtime (memory, atomics, locks, port I/O) ---------------------- */
 extern void   __cdecl rt_setmem(void *p, UCHAR c, USHORT n);
 extern void   __cdecl rt_movmem(void *dst, const void *src, USHORT n);
-extern void   __cdecl copy_from_sel16(void *dst, USHORT sel, USHORT off, USHORT len);
-extern void   __cdecl copy_to_sel16(USHORT sel, USHORT off, const void *src, USHORT len);
 extern UCHAR  __cdecl rt_tas(UCHAR *p);
 extern void   __cdecl rt_atomic_inc(USHORT *p);
 extern void   __cdecl rt_atomic_dec(USHORT *p);
@@ -177,31 +131,8 @@ extern USHORT __cdecl rt_wait_zero(USHORT *p, USHORT rounds);
 extern ULONG  __cdecl dd_inpd(USHORT port);
 extern void   __cdecl dd_outpd(USHORT port, ULONG v);
 extern void   __cdecl dd_iodelay(USHORT us);
-extern void   __cdecl dd_speaker(USHORT on);
-
-extern USHORT __cdecl dd_irq_offset(void);
-extern USHORT __cdecl dd_timer_offset(void);
-extern USHORT __cdecl dd_dh_settimer(USHORT handler);
-extern ULONG  __cdecl dd_psd_call(void);
-extern ULONG  __cdecl dd_rm16_far(void);
-extern ULONG  __cdecl dd_rm_call(ULONG fn, const void *args, ULONG nbytes);
-extern void   __cdecl dd_dh_resettimer(USHORT handler);
-extern USHORT __cdecl dd_ctxhook_offset(void);
-extern USHORT __cdecl dd_dh_alloc_ctxhook(USHORT handler, ULONG *handle);
-extern USHORT __cdecl dd_dh_arm_ctxhook(ULONG data, ULONG handle);
-extern USHORT __cdecl dd_dh_setirq(USHORT handler, USHORT irq, USHORT shared);
-extern void   __cdecl dd_dh_unsetirq(USHORT irq);
-extern void   __cdecl dd_dh_eoi(USHORT irq);
-extern void  *__cdecl rt_virt16_to_lin(FARPTR16 fp16);
-extern USHORT __cdecl rt_dh_alloc_gdt16(USHORT count);
-extern USHORT __cdecl rt_dh_phys_to_gdt(ULONG phys, USHORT len, USHORT sel);
-extern USHORT __cdecl rt_dh_lin_to_gdt(USHORT sel, ULONG lin, ULONG size);
 
 /* Native 32-bit arithmetic compatibility helper (was 16-bit asm) */
 #define rt_imul16(a, b) ((long)((short)(a)) * (long)((short)(b)))
-
-/* Shared DATA16 INIT block pointer (flat, initialized in rt_init32) */
-extern INIT16_SHARED *g_init16;
-extern USHORT         g_data16_sel;
 
 #endif

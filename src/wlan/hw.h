@@ -18,6 +18,7 @@ struct net_s;
 
 /* ---- identity ------------------------------------------------------------------------------------- */
 int    hw_pci_match(USHORT ven, USHORT dev, USHORT subven, USHORT subdev); /* INIT: 1 = this back end drives it */
+USHORT hw_pci_dev_id(USHORT i);                  /* the i-th distinct Intel device id this back end knows, 0 at the end */
 char  *hw_name(void);                           /* the adapter's name (after a match)                        */
 char  *hw_fw_name(void);                        /* the firmware file the device needs                        */
 char  *hw_fw_alt_name(void);                    /* fallback firmware file name, or NULL if none              */

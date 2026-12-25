@@ -889,7 +889,7 @@ USHORT sta_eapol_get(UCHAR FAR *dst, USHORT max)
 
 static void rx_eth(UCHAR FAR *eth, USHORT len)
 {
-   static USHORT h;                                    /* address passed on: static (SS != DS)               */
+   void *h;
    UCHAR FAR *d;
 
    if (eth[12] == 0x88 && eth[13] == 0x8E) {           /* EAPOL: to the supplicant, never to the stack      */

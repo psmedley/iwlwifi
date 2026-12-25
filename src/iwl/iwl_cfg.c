@@ -187,6 +187,23 @@ char *g_devname = "no supported Intel wireless adapter";
 static char g_unsup[] = "an Intel wireless adapter this build does not drive yet";
 static USHORT g_seen_unsup;
 
+/* The distinct device ids of the table, one by one (the MAC32 build asks PROTMAN for each id's instances). */
+USHORT hw_pci_dev_id(USHORT i)
+{
+   USHORT k, j, n = 0;
+
+   for (k = 0; k < NDEVS; k++) {
+      for (j = 0; j < k; j++)
+         if (g_devs[j].dev == g_devs[k].dev)
+            break;
+      if (j < k)
+         continue;
+      if (n++ == i)
+         return g_devs[k].dev;
+   }
+   return 0;
+}
+
 /* INIT: called for every PCI function. */
 int hw_pci_match(USHORT ven, USHORT dev, USHORT subven, USHORT subdev)
 {

@@ -3,9 +3,10 @@
  * dbg.c - COM1 trace, helpers, firmware upload, debug commands, and \DEV\WRND32$ status text.
  */
 #include "drv.h"
+#include "mac32.h"
+extern struct mac32 MAC32_CALL mac32_card;
 
 extern ULONG  g_authmode, g_encstat;
-extern ULONG  g_cs32_start, g_cs32_len, g_ds32_start, g_ds32_len;
 USHORT sta_net_sec(USHORT i);
 
 ULONG g_last_err;
@@ -247,7 +248,6 @@ extern ULONG  g_lat_sum, g_busy_tot;
 extern ULONG  g_oidlog[], g_oidlog_st[];
 extern UCHAR  g_oidlog_set[];
 extern USHORT g_oidlog_n, g_ioctl_n, g_bad_n, g_bad_cf;
-USHORT ndis_state(USHORT what);
 
 static void build_status(void)
 {
@@ -255,9 +255,8 @@ static void build_status(void)
 
    g_tn = 0;
    ps("DRIVER=" DRV_NAME " " DRV_VERSION " " DRV_BUILD " built " __DATE__ " " __TIME__); nl();
-   ps("MIXED32 CODE="); ph(g_cs32_start, 8); ps(" LEN="); ph(g_cs32_len, 8);
-   ps(" DATA="); ph(g_ds32_start, 8); ps(" LEN="); ph(g_ds32_len, 8);
-   ps(" DMACHUNKS="); ph(dma_nchunks(), 2); ps(" DATA16SEL="); ph(g_data16_sel, 4); nl();
+   ps("MAC32 pure 32-bit, MAC32 interface "); ph(mac32_card.version, 4);
+   ps(" DMACHUNKS="); ph(dma_nchunks(), 2); nl();
    ps("ADAPTER="); ps(hw_name()); nl();
    ps("PCI="); ph(g_pci_bdf, 4); ps(" ID="); ph(g_pci_ven, 4); ps(":"); ph(g_pci_dev, 4);
    ps(" SUB="); ph(g_pci_subven, 4); ps(":"); ph(g_pci_subdev, 4);
@@ -282,7 +281,7 @@ static void build_status(void)
    for (i = 0; i < 6; i++) { ph(g_hw_mac[i], 2); if (i < 5) ps(":"); }
    nl();
    ps("NETS="); ph(g_nnet, 4); ps(" IRQS="); ph(g_irq_count, 4); ps(" SPUR="); ph(g_irq_spurious, 4);
-   ps(" HOOK="); ph(g_hook_runs, 4); ps(" IRQHOOKED="); ph(g_irq_hooked, 1); ps(" TIMERPOLL="); ph(g_tmr_hooked, 1); ps("/"); ph(g_tmr_ticks, 4); ps("/"); ph(g_tmr_found, 4); ps("/"); ph(g_poll_chain, 4); ps(" armfail="); ph(g_hook_armfail, 4); ps(" MSI="); ph(g_msi, 1); ps("/"); ph(g_msi_irq, 2); ps("/stage"); ph(g_msi_stage, 1); ps("/att"); ph(g_psd_attach_rc, 4); ps("/rc"); ph((ULONG)g_msi_rc, 8); ps("/sirq"); ph(g_msi_sirq, 4); ps("/calls"); ph(g_irq_calls, 2); ps("/ar"); ph(g_msi_ar, 4); ps(" RM=stage"); ph(g_rm_stage, 1); ps("/"); ph((ULONG)g_rm_rc, 4); ps("/irq"); ph((ULONG)g_rm_irq_rc, 4); ps(" PIN="); ph(g_pci_pin, 1); ps(" BARWIN="); ph(g_nbarsel, 2); nl();
+   ps(" HOOK="); ph(g_hook_runs, 4); ps(" IRQHOOKED="); ph(g_irq_hooked, 1); ps(" TIMERPOLL="); ph(g_tmr_hooked, 1); ps("/"); ph(g_tmr_ticks, 4); ps("/"); ph(g_tmr_found, 4); ps("/"); ph(g_poll_chain, 4); ps(" armfail="); ph(g_hook_armfail, 4); ps(" PIN="); ph(g_pci_pin, 1); ps(" BARWIN="); ph(g_nbarsel, 2); nl();
    ps("IOCTLS="); ph(g_ioctl_n, 4); ps(" OTHER="); ph(g_bad_n, 4); ps(" LASTOTHER(cat/func)="); ph(g_bad_cf, 4);
    ps(" LANNUM="); ph(g_lannum, 2); nl();
    {
@@ -341,9 +340,13 @@ static void build_status(void)
    ps(" nobuf="); ph(g_rx_nobuf, 4); ps(" drop="); for (i = 0; i < 8; i++) { ph(g_rx_drop[i], 4); ps(i < 7 ? "," : ""); }
    ps(" swdec="); ph(g_rx_swdec, 4); ps("/"); ph(g_rx_swdecfail, 4);
    ps(" 8023 rx="); ph(g_rx_8023, 4); ps(" 8023 tx="); ph(g_tx_8023, 4); ps(" tx="); ph(g_tx_data, 4); ps(" txbusy="); ph(g_tx_busy, 4); ps(" EAPOLQ="); ph(sta_eapol_count(), 2); nl();
-   ps("NDIS reg="); ph(ndis_state(8), 1); ps(" status="); ph(ndis_state(0), 4); ps(" filter="); ph(ndis_state(1), 4);
-   ps(" rxbufs="); ph(ndis_state(6), 2); ps(" txbuf="); ph(ndis_state(7), 1); ps(" tx="); ph(ndis_state(2), 4);
-   ps(" txhw="); ph(ndis_state(3), 4); ps(" rx="); ph(ndis_state(4), 4); ps(" nobuf="); ph(ndis_state(5), 4); nl();
+   {
+      struct mac32_stats *st = &mac32_card.stats;
+
+      ps("MAC32 rx="); ph((ULONG)st->rx_frames, 8); ps(" rxbytes="); ph((ULONG)st->rx_bytes, 8);
+      ps(" nobuf="); ph((ULONG)st->rx_nobuf, 4); ps(" tx="); ph((ULONG)st->tx_frames, 8);
+      ps(" txbytes="); ph((ULONG)st->tx_bytes, 8); ps(" txerr="); ph((ULONG)st->tx_err, 4); nl();
+   }
    ps("MGMTRX(from the AP, subtype 0-15; 1 assoc resp, 11 auth, 12 deauth, 10 disassoc, 13 action)=");
    for (i = 0; i < 16; i++) { ph(g_rx_mgmt[i], 2); ps(i < 15 ? "," : ""); }
    nl();

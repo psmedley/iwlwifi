@@ -16,15 +16,14 @@
 
    DriverName = WRND32$
 
-   ; Optional MAC override: by default the driver loads firmware at boot and populates the adapter's real
-   ; factory MAC in NDIS before NETBIND.EXE runs, so NETADDRESS is not needed unless you want to spoof the MAC
-   ; or you boot with /NOFW (/F0) or /F1 (in which case IWLMAC.CMD can write HWMAC= here).
+   ; MAC32 build: the adapter's own MAC address is known only after the firmware runs, and the firmware is copied to
+   ; \DEV\WRND32$ after boot (STARTUP.CMD.example). Set NETADDRESS to the adapter's real address (IWLMAC.CMD writes it
+   ; here) so that the stack sees it when it binds, or to spoof another one.
    ; NETADDRESS = "000000000000"
 
    ; Optional: hook this interrupt line (decimal, 1-23) instead of the one the PCI configuration register names.
    ; Only for a card whose interrupts never arrive (the status shows IRQS=0000 although the card is busy);
    ; try the lines 16 to 23 one at a time. Leave it out otherwise.
-   ; MSI = 0         ; do not use the ACPI.PSD message-signalled interrupt (default: use it when the PSD offers one)
    ; MGMT24 = 1      ; 2.4 GHz diagnostic: send management frames at OFDM 6M (1), on antenna B (2), or both (3)
    ; BTCOEX = n      ; 7000 family diagnostic: Bluetooth coexistence mode 0 off, 1 NW, 2 BT, 3 WIFI (default), 4 do not send
    ; PROMISC = 1     ; diagnostic: the firmware passes frames for other stations and control frames (joins log frames to us)
@@ -32,7 +31,6 @@
    ; WPIGKEY = 1..3  ; diagnostic, 3945: where the group key is installed when broadcast frames are not decrypted: 1 zero station address (old behaviour), 2 on the AP's station, 3 on the broadcast station with the AP's address (0 = default: broadcast station, broadcast address)
    ; PROBETEST = 1   ; diagnostic: send a directed probe request from the host before authenticating (does the AP answer it? status prspjoin)
    ; PHYRE = 1       ; diagnostic: 1 = remove and re-add the PHY context at join, 2 = tune a 5 GHz channel first (7000/8000 families)
-; RM = 0          ; do not register with the Resource Manager (default: register)
 ; IRQ = 18
 
    ; Optional: join only an access point on this primary channel (testing).

@@ -1,4 +1,8 @@
-# Building (Mixed 16/32-Bit LX Branch)
+# Building (MAC32 branch: pure 32-bit LX driver)
+
+This branch builds the MAC32 version (see docs/MAC32.md). It needs JWasm for the 0BSD template header (`mac32/mac32hdr.asm`), on the
+`PATH` or as `JWASM=`; `wlink` does the linking. The notes below describe the mixed 16/32-bit build on `main`.
+
 
 Open Watcom C 2.0 (`wcc386`, `wasm`, `wlink`). Nothing from the IBM DDK or NASM is needed.
 
