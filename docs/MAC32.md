@@ -40,10 +40,8 @@ supplicant) open the same device as before. The PROTOCOL.INI section is unchange
    the firmware runs, `perm_addr` is zero and `cur_addr` is NETADDRESS from PROTOCOL.INI if set. Run `IWLMAC.CMD` once (it writes the adapter's real
    address into PROTOCOL.INI) and reboot. `ndis_set_mac` updates the card structure when the address becomes known, but the
    stack may have read it earlier.
-3. **No MSI.** The 7265 machines (ThinkPad X250, Yoga 14) get their interrupt through ACPI.PSD MSI on `main`. MAC32 1.0 offers shared
-   legacy interrupts only (question 6 again). The 32 ms timer poll (`TIMERPOLL=` in the status) still delivers frames when the line
-   never fires, but expect those machines to be slower, or to need `IRQ = n`.
-4. **No Resource Manager registration.**
+3. **MSI and Resource Manager registration are not MAC32 services; they are an addition to the template** (`MAC32_EXT`, on by default; 0BSD). Both are IDC calls into 16-bit drivers (`ACPICA$`, `RESMGR$`), so `mac32hdr.asm` makes them at INITCOMPLETE and `mac32/m32ext.c` decides what to call: it finds the two drivers in the driver chain (with the selector checks `main` uses), the template fetches the PSD function table, and `irq_hook` asks the PSD for an MSI vector (a flat 32-bit call, as on `main`) and gives it to `svc->irq_attach`. If the stack refuses the vector, the card's MSI enable bit is cleared again and the legacy line is used. The RM calls (RMCreateDriver, RMCreateAdapter, then the interrupt resource) run as small scripts the template executes. `MSI = 0` and `RM = 0` in PROTOCOL.INI turn them off; `copy \DEV\WRND32$ con` shows `MSI=`, `RM stage=`. **Untested, and one unknown:** `irq_attach` takes a level and the specification says "shared"; whether PROTMAN accepts an MSI vector as a level, and sends the EOI for it correctly, is for the specification's authors (question 6) to say. If it refuses, the fallback above applies.
+4. **(RM is item 3.)** The interrupt resource is registered only if the line is hooked at INITCOMPLETE (boot firmware loaded); with the firmware copied later the adapter is registered without it.
 5. **Two CPUs** are covered by the defer guard and `sta_tx`'s lock only. The strategy path is assumed to run under the same kernel
    16-bit driver lock as the defer function; this has not been checked.
 

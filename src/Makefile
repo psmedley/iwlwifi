@@ -5,7 +5,7 @@ JWASM  ?= jwasm
 CFLAGS = -bt=os2 -5r -omlinear -s -wx -ze -zl -zq -zdp -zff -zgf -mf -zp1 -j -nd=D32 -nt=CODE32 -i=os2 -i=wlan -i=iwl -i=mac32 -i=$(WATCOM)/h
 
 OS2C   = dbg genmac mem
-M32C   = m32 m32rt
+M32C   = m32 m32rt m32ext
 WLANC  = sta
 IWLC   = iwl_cfg iwl_fw iwl_trans iwl_mvm iwl_dvm iwl_3945 iwl_nvm iwl_phydb iwl_scan iwl_agg iwl_ctxt iwl_gen2 iwl_mac
 HDRS   = os2/kee.h os2/drv.h os2/os2dd.h wlan/hw.h wlan/wlan.h iwl/iwl.h mac32/mac32.h

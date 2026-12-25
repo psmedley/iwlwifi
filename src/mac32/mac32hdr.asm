@@ -26,6 +26,11 @@
 ;           file in 4 KB pieces and sends them one by one to mac32_fwfeed( m, ctl ). Best effort: any failure just
 ;           leaves the firmware to be copied to the device later. mac32_fwinfo / mac32_fwfeed are not called when
 ;           MAC32_FWFEED is not defined.
+; Option  : MAC32_EXT (mac32cfg.inc), another addition of the iwlwifi MAC (0BSD): MSI through ACPI.PSD and Resource
+;           Manager registration, which MAC32 v1 does not offer. Both are IDC calls into 16-bit drivers (ACPICA$, RESMGR$),
+;           so INITCOMPLETE makes them here, driven by the 32-bit code: mac32_extpre( m, ext ) finds the two drivers and
+;           mac32_extnext( m, ext ) hands out a script of RM calls (ext.nscript entries, 0 = done) which run_script runs.
+;           The PSD function table is fetched here (psd_fetch) and used by the 32-bit side.
 ; Exports : the device header (first in the 16-bit data object),
 ;           _end_of_code, _end_of_data
 ; Notes   : - mac32cfg.inc (the MAC's, on the include path) defines
@@ -71,6 +76,11 @@ ENDIF
 IFDEF MAC32_FWFEED
 HLP_IOC_CAT     equ     80h             ; the helper's IOCtls: 1 = file names, 2 = a piece of a file
 FW_BUFSZ        equ     4096
+ENDIF
+IFDEF MAC32_EXT
+SC_N            equ     6               ; script entries
+SC_SZ           equ     28              ; fn dw, nbytes dw, rc dd, args 20 bytes
+EXT_BLK         equ     204             ; offset of the 384 byte RM block in ext
 ENDIF
 MAC32_IOC_CAT   equ     81h             ; mac32.h
 MAC32_IOC_REGISTER equ  70h
@@ -137,6 +147,25 @@ cardflat dd     offset FLAT:_mac32_card ; the IOCtl's parameter (flat; without
 hfile   dw      0
 action  dw      0
 nwritten dw     0
+IFDEF MAC32_EXT
+; struct m32ext (m32ext.c): the 32-bit side reads and writes it by its flat address.
+ext     LABEL   BYTE
+ext_far dd      0                       ; +0   16:16 address of ext
+ext_psd dw      6 dup (0)               ; +4   ACPICA$ IDC record: real ofs/cs, protected ofs/cs, 0, data selector
+ext_rm  dw      6 dup (0)               ; +16  RESMGR$ IDC record
+ext_tbl dd      0                       ; +28  PSD function table (psd_fetch)
+ext_n   dw      0                       ; +32  entries in the script
+ext_pad dw      0
+ext_sc  db      SC_N * SC_SZ dup (0)    ; +36
+ext_blk db      384 dup (0)             ; +204 RM structures (16:16 pointers into it)
+psd_pkt db      1Dh, 0, 10h, 0, 0, 0, 0, 0
+        db      0, 0, 0, 0, 0, 88h, 9Fh, 0
+        db      0, 0, 0
+psd_res db      10 dup (0)
+sv_sp   dw      0
+sv_bp   dw      0
+sv_ent  dw      0
+ENDIF
 dname   db      '\DEV\MAC32$', 0
 m_name  db      MAC32_DEVNAME, ': '
 m_nomac db      'no \DEV\MAC32$ (PROTMAN.OS2 must load first): not installed', 13, 10
@@ -393,6 +422,149 @@ fl_ret: ret
 fwload  ENDP
 ENDIF
 
+IFDEF MAC32_EXT
+;**************************************************************************
+; Function: psd_fetch
+; Purpose : IDC call into ACPICA$ (the record in ext_psd): the PSD function
+;           table pointer, which the PSD writes at psd_pkt+13h, into ext_tbl.
+;**************************************************************************
+psd_fetch PROC NEAR
+        pushad
+        push    es
+        mov     dword ptr ext_tbl, 0
+        mov     dword ptr psd_res, 0
+        cmp     dword ptr ext_psd+4, 0
+        je      pf_done
+        push    ds
+        pop     es
+        push    dword ptr ext_psd+4     ; the PSD's IDC entry (ofs:cs)
+        mov     bp, sp
+        mov     ax, word ptr ext_psd+0Ah        ; its data selector
+        push    es
+        mov     bx, offset psd_pkt
+        push    bx
+        mov     ds, ax
+        call    dword ptr ss:[bp]
+        add     sp, 8
+        mov     ax, DGROUP
+        mov     ds, ax
+        mov     eax, dword ptr psd_res
+        mov     ext_tbl, eax
+pf_done:
+        pop     es
+        popad
+        ret
+psd_fetch ENDP
+
+;**************************************************************************
+; Function: rm_one
+; Purpose : One Resource Manager call, the way Drv32's CallRM makes it: DS:SI
+;           = script entry (fn, nbytes, rc, args), the arguments C-ordered
+;           onto the stack, the function in AX. The return code (AX) into rc.
+;**************************************************************************
+rm_one  PROC NEAR
+        pushad
+        push    es
+        mov     sv_sp, sp
+        mov     sv_bp, bp
+        mov     sv_ent, si
+        mov     ax, [si]                ; fn
+        mov     cx, [si+2]
+        inc     cx
+        and     cx, 0FFFEh
+        sub     sp, cx
+        mov     di, sp
+        push    ss
+        pop     es
+        shr     cx, 1
+        add     si, 8
+        cld
+        rep     movsw
+        push    cs
+        push    offset rm_ret
+        enter   0, 0
+        sub     sp, 4
+        enter   0, 0
+        push    ax
+        call    dword ptr ext_rm+4
+rm_ret:
+        mov     cx, DGROUP
+        mov     ds, cx
+        mov     sp, sv_sp
+        mov     bp, sv_bp
+        mov     si, sv_ent
+        movzx   eax, ax
+        mov     [si+4], eax
+        pop     es
+        popad
+        ret
+rm_one  ENDP
+
+;**************************************************************************
+; Function: run_script
+; Purpose : The ext_n entries of ext_sc, in order, until one fails (rc <> 0).
+;**************************************************************************
+run_script PROC NEAR
+        pushad
+        mov     cx, ext_n
+        mov     si, offset ext_sc
+rs_lp:  or      cx, cx
+        jz      rs_end
+        push    cx
+        call    rm_one
+        pop     cx
+        cmp     dword ptr [si+4], 0
+        jne     rs_end
+        add     si, SC_SZ
+        dec     cx
+        jmp     rs_lp
+rs_end: popad
+        ret
+run_script ENDP
+
+;**************************************************************************
+; Function: ext_call
+; Purpose : mac32_extpre (fn 5) or mac32_extnext (fn 6; the script then
+;           runs) with the flat address of ext. AX = fn.
+;**************************************************************************
+ext_call PROC NEAR
+        pushad
+        push    es
+        mov     di, ax
+        mov     word ptr ext_far, offset ext
+        mov     word ptr ext_far+2, ds
+        mov     ax, ds
+        xor     esi, esi
+        mov     si, offset ext
+        mov     dl, 5Bh                 ; DevHlp VirtToLin
+        call    dword ptr [devhlp]
+        jc      ec_out
+        push    eax
+        push    di
+        call    call32
+        add     sp, 6
+ec_out: pop     es
+        popad
+        ret
+ext_call ENDP
+
+;**************************************************************************
+; Function: ext_run
+; Purpose : Ask for scripts and run them, until the 32-bit side has none.
+;**************************************************************************
+ext_run PROC NEAR
+        mov     cx, 8
+er_lp:  mov     ext_n, 0
+        mov     ax, 6
+        call    ext_call
+        cmp     ext_n, 0
+        je      er_end
+        call    run_script
+        loop    er_lp
+er_end: ret
+ext_run ENDP
+ENDIF
+
 ;**************************************************************************
 ; Function: strategy_entry
 ; Purpose : The strategy routine: ES:BX the request packet, DS ours.
@@ -426,6 +598,12 @@ strategy_entry PROC FAR
 st_gen: mov     word ptr es:[bx+3], ST_GENFAIL
         jmp     st_out
 st_initc:
+IFDEF MAC32_EXT
+        mov     ax, 5                   ; mac32_extpre: finds ACPICA$ and RESMGR$
+        call    ext_call
+        call    psd_fetch
+        call    ext_run                 ; RM: the driver and the adapter
+ENDIF
         mov     ax, ds                  ; flat args
         xor     esi, esi
         mov     si, offset argsbuf
@@ -443,6 +621,9 @@ st_initc:
         or      eax, eax
         jnz     st_ic1
         mov     initok, 1
+IFDEF MAC32_EXT
+        call    ext_run                 ; RM: the interrupt resource, now that the line is hooked
+ENDIF
 st_ic1: mov     word ptr es:[bx+3], ST_DONE
         jmp     st_out
 st_init:
@@ -634,6 +815,9 @@ CODE32  SEGMENT
 IFDEF MAC32_FWFEED
         EXTRN   _mac32_fwinfo:NEAR, _mac32_fwfeed:NEAR
 ENDIF
+IFDEF MAC32_EXT
+        EXTRN   _mac32_extpre:NEAR, _mac32_extnext:NEAR
+ENDIF
 
 ;**************************************************************************
 ; c32_in: the 32-bit side of call32. On entry the 16:16 stack holds fn
@@ -660,6 +844,12 @@ IFDEF MAC32_FWFEED
         cmp     eax, 4
         je      ci_fwfeed
 ENDIF
+IFDEF MAC32_EXT
+        cmp     eax, 5
+        je      ci_extpre
+        cmp     eax, 6
+        je      ci_extnext
+ENDIF
         call    _mac32_strategy
         add     esp, 8
         jmp     ci_back
@@ -670,6 +860,16 @@ ci_fwinfo:
         jmp     ci_back
 ci_fwfeed:
         call    _mac32_fwfeed
+        add     esp, 8
+        jmp     ci_back
+ENDIF
+IFDEF MAC32_EXT
+ci_extpre:
+        call    _mac32_extpre
+        add     esp, 8
+        jmp     ci_back
+ci_extnext:
+        call    _mac32_extnext
         add     esp, 8
         jmp     ci_back
 ENDIF

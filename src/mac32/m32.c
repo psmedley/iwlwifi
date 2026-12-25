@@ -58,7 +58,7 @@ USHORT g_hook_runs, g_hook_armfail, g_lat_max, g_lat_n, g_busy_max, g_in_hook;
 ULONG  g_lat_sum, g_busy_tot, g_busy_win, g_win_t;
 
 static volatile UCHAR *g_bar0_va;
-static ULONG           g_pci_loc;
+ULONG                  g_pci_loc;
 static ULONG           g_irq_t;
 static USHORT          g_opened, g_dfr, g_redo, g_linkpend, g_link_up, g_link_known, g_txwait;
 static USHORT          g_rxpend, g_in_deliver;
@@ -300,12 +300,33 @@ static void MAC32_CALL m32_timer(struct mac32 *m)
    hook_arm();
 }
 
+extern UCHAR g_msi, g_msi_irq, g_nomsi;
+extern USHORT g_msi_stage;
+int msi_alloc(UCHAR *irq);
+void msi_disable(void);
+
 int irq_hook(void)
 {
    if (g_irq_force)                                     /* PROTOCOL.INI IRQ = n */
       g_pci_irq = g_irq_force;
    if (g_irq_hooked)
       return 0;
+   if (!g_nomsi && !g_irq_force) {                      /* MSI through ACPI.PSD (m32ext.c), the legacy line if refused */
+      UCHAR mv = 0;
+
+      if (!msi_alloc(&mv)) {
+         g_msi_irq = mv;
+         if (SVC->irq_attach(M, mv, m32_isr) == 0) {
+            g_msi = 1;
+            g_pci_irq = mv;
+            g_irq_hooked = 1;
+            g_tmr_hooked = (USHORT)(SVC->timer(M, 32, m32_timer) == 0);
+            return 0;
+         }
+         g_msi_stage = 5;                               /* vector allocated but refused: back to the legacy line */
+         msi_disable();
+      }
+   }
    if (g_pci_irq == 0 || g_pci_irq == 0xFF)
       return -1;
    if (SVC->irq_attach(M, g_pci_irq, m32_isr) != 0)
@@ -605,7 +626,9 @@ static int ini_dig(const char *key)
    return -1;
 }
 
-static void load_ini(void)
+UCHAR g_nomsi, g_norm;                                  /* PROTOCOL.INI MSI = 0, RM = 0 */
+
+void load_ini(void)
 {
    long w;
    int  d;
@@ -639,6 +662,8 @@ static void load_ini(void)
    if ((d = ini_dig("PHYRE")) >= 0)      g_phyre = (UCHAR)d;
    if ((d = ini_dig("BTCOEX")) >= 0)     g_btmode = (UCHAR)d;
    if ((d = ini_dig("MGMT24")) >= 0)     g_mgmt24 = (UCHAR)d;
+   if ((d = ini_dig("MSI")) >= 0)        g_nomsi = (UCHAR)(d == 0);
+   if ((d = ini_dig("RM")) >= 0)         g_norm = (UCHAR)(d == 0);
    if ((w = ini_num("IRQ")) >= 0)        g_irq_force = (UCHAR)(w > 0 && w < 24 ? w : 0);
    if ((w = ini_num("CHANNEL")) >= 0)    g_forcech = (UCHAR)(w < 255 ? w : 0);
 

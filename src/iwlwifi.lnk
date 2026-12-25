@@ -27,6 +27,7 @@ import _KernSISData            KEE.90
 file obj/mac32hdr.obj
 file obj/m32.obj
 file obj/m32rt.obj
+file obj/m32ext.obj
 file obj/dbg.obj
 file obj/genmac.obj
 file obj/mem.obj

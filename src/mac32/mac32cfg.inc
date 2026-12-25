@@ -4,3 +4,5 @@ MAC32_DEVNAME   equ     <'WRND32$ '>
 ; boot-time firmware: a helper device in front of it feeds the firmware files read at INIT (see mac32hdr.asm)
 MAC32_FWFEED    equ     1
 MAC32_HLPNAME   equ     <'IWLHLP$ '>
+; MSI (ACPI.PSD) and Resource Manager registration: IDC calls made by the template at INITCOMPLETE (see mac32hdr.asm)
+MAC32_EXT       equ     1

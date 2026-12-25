@@ -341,6 +341,14 @@ static void build_status(void)
    ps(" swdec="); ph(g_rx_swdec, 4); ps("/"); ph(g_rx_swdecfail, 4);
    ps(" 8023 rx="); ph(g_rx_8023, 4); ps(" 8023 tx="); ph(g_tx_8023, 4); ps(" tx="); ph(g_tx_data, 4); ps(" txbusy="); ph(g_tx_busy, 4); ps(" EAPOLQ="); ph(sta_eapol_count(), 2); nl();
    {
+      extern UCHAR g_msi, g_msi_irq;
+      extern USHORT g_msi_stage, g_rm_stage;
+      extern long g_msi_rc, g_rm_rc, g_rm_irq_rc;
+
+      ps("MSI="); ph(g_msi, 1); ps(" vec="); ph(g_msi_irq, 2); ps(" stage="); ph(g_msi_stage, 3); ps(" rc="); ph((ULONG)g_msi_rc, 8);
+      ps(" RM stage="); ph(g_rm_stage, 3); ps(" rc="); ph((ULONG)g_rm_rc, 8); ps("/"); ph((ULONG)g_rm_irq_rc, 8); nl();
+   }
+   {
       struct mac32_stats *st = &mac32_card.stats;
 
       ps("MAC32 rx="); ph((ULONG)st->rx_frames, 8); ps(" rxbytes="); ph((ULONG)st->rx_bytes, 8);
