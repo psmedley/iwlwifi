@@ -35,11 +35,9 @@ supplicant) open the same device as before. The PROTOCOL.INI section is unchange
 
 ## What is missing against `main`
 
-1. **No boot-time firmware.** The template's INIT does not read files, and ring 0 cannot open a file at INITCOMPLETE. The firmware is
-   copied to `\DEV\WRND32$` after boot (`install/STARTUP.CMD.example`), as the old `/NOFW` mode did. This is question 6 of the
-   specification (a `file_load` service, or a firmware hook in the template's INIT).
-2. **The adapter's own MAC address is not known at `mac32_init`** (it comes from the firmware or from OTP once the adapter runs). Until
-   then `perm_addr` is zero and `cur_addr` is NETADDRESS from PROTOCOL.INI if set. Run `IWLMAC.CMD` once (it writes the adapter's real
+1. **Boot-time firmware needs an addition to the template** (`MAC32_FWFEED` in `mac32cfg.inc`, on by default here). The stock template does no file I/O at INIT. This build adds a helper device `IWLHLP$` in front of `WRND32$` (as `main` always had). At INIT, after the registration, the template opens the helper, asks `mac32_fwinfo` for the file names, reads the firmware (and PNVM) from `\IBMCOM\MACS\IWLWIFI\` (or `C:` of that) in 4 KB pieces and hands them to `mac32_fwfeed` through the helper's IOCtls. `mac32_init` at INITCOMPLETE then runs `hw_up()` for `/F2` and `/F3` (default), so the adapter's MAC address is known before the stack binds. `/NOFW` or `/F0` turns it off; copying the firmware to `\DEV\WRND32$` still works. The addition is 0BSD like the template and could be proposed upstream; the proper fix is still a `file_load` service (spec question 6). It is untested: the INIT-time sequence (helper opened while the MAC device is still in INIT, pci_find via `svc` before INITCOMPLETE) is exactly what `main` does with its two headers, but with MAC32 services it has not run.
+2. **Without boot firmware (`/NOFW`, or a missing file) the adapter's own MAC address is not known at `mac32_init`.** Until
+   the firmware runs, `perm_addr` is zero and `cur_addr` is NETADDRESS from PROTOCOL.INI if set. Run `IWLMAC.CMD` once (it writes the adapter's real
    address into PROTOCOL.INI) and reboot. `ndis_set_mac` updates the card structure when the address becomes known, but the
    stack may have read it earlier.
 3. **No MSI.** The 7265 machines (ThinkPad X250, Yoga 14) get their interrupt through ACPI.PSD MSI on `main`. MAC32 1.0 offers shared

@@ -41,7 +41,7 @@ struct mac32 MAC32_CALL mac32_card = {
 UCHAR  g_irq_force;
 UCHAR  g_cfgmac;
 USHORT g_lannum = 1;
-USHORT g_opt_f;                                 /* boot-time firmware: not in this build (see mac32.c notes)       */
+USHORT g_opt_f = 3;                             /* /F0../F3, /NOFW: boot-time firmware (default /F3: load and bring up at INITCOMPLETE) */
 USHORT g_boot_fw_open_rc, g_boot_fw_err, g_boot_pnvm_open_rc, g_boot_pnvm_err, g_boot_up_rc;
 USHORT g_boot_defer_irq, g_irq_deferred;
 UCHAR  g_boot_mac_set;
@@ -676,7 +676,98 @@ static void parse_args(const char *p)
 
          if (c == 'V')      g_opt_v = 1;
          else if (c == 'Q') g_opt_q = 1;
+         else if (c == 'F') {
+            if (p[2] >= '0' && p[2] <= '3')
+               g_opt_f = (USHORT)(p[2] - '0');
+         } else if (c == 'N' && (p[2] & 0xDF) == 'O' && (p[3] & 0xDF) == 'F' && (p[4] & 0xDF) == 'W')
+            g_opt_f = 0;
       }
+}
+
+/* ---- boot-time firmware: the helper device of mac32hdr.asm (MAC32_FWFEED) -------------------------- */
+/* Called while the template's INIT runs (after the registration, ring 0 through the helper's IOCtls): INIT reads the
+ * files at ring 3 and sends them here in 4 KB pieces. The block is the template's, 16-bit data; layout = fwctl there. */
+#define FW_PATH_SZ  80
+#define FW_BUFSZ    4096
+struct fwctl {
+   USHORT kind, len, rc, pad;
+   char   args[128];
+   char   path[FW_PATH_SZ], path_c[FW_PATH_SZ];
+   char   alt[FW_PATH_SZ], alt_c[FW_PATH_SZ];
+   char   pnvm[FW_PATH_SZ], pnvm_c[FW_PATH_SZ];
+   UCHAR  buf[FW_BUFSZ];
+};
+
+static void fill_fw_path(char *dst, char *dst_c, const char *fname)
+{
+   static const char dir[] = "\\IBMCOM\\MACS\\IWLWIFI\\";
+   USHORT i = 0, j = 0;
+
+   dst[0] = 0;
+   dst_c[0] = 0;
+   if (!fname || !fname[0])
+      return;
+   while (dir[j] && i < FW_PATH_SZ - 1)
+      dst[i++] = dir[j++];
+   j = 0;
+   while (fname[j] && i < FW_PATH_SZ - 1)
+      dst[i++] = fname[j++];
+   dst[i] = 0;
+   i = 0;
+   dst_c[i++] = 'C';
+   dst_c[i++] = ':';
+   j = 0;
+   while (dst[j] && i < FW_PATH_SZ - 1)
+      dst_c[i++] = dst[j++];
+   dst_c[i] = 0;
+}
+
+/* fwinfo: which files to read. Nothing in the paths = nothing to load (/NOFW, or no adapter found). */
+int MAC32_CALL mac32_fwinfo(struct mac32 *m, void *ctl)
+{
+   struct fwctl *c = (struct fwctl *)ctl;
+
+   (void)m;
+   c->rc = 0;
+   c->path[0] = c->alt[0] = c->pnvm[0] = 0;
+   parse_args(c->args);
+   if (!g_opt_f)
+      return 0;
+   if (pci_find())
+      return 0;
+   fill_fw_path(c->path, c->path_c, hw_fw_name());
+   fill_fw_path(c->alt, c->alt_c, hw_fw_alt_name());
+   fill_fw_path(c->pnvm, c->pnvm_c, hw_pnvm_name());
+   return 0;
+}
+
+/* fwfeed: len 0xFFFF = a file begins, 1..4096 = bytes in buf, 0 = end of file. rc 0 = ok. */
+int MAC32_CALL mac32_fwfeed(struct mac32 *m, void *ctl)
+{
+   struct fwctl *c = (struct fwctl *)ctl;
+   BLOB *b = (c->kind == 2) ? &g_pnvmblob : &g_fwblob;
+   int rc;
+
+   (void)m;
+   c->rc = 0;
+   if (c->len == 0xFFFFU) {
+      blob_reset(b);
+      return 0;
+   }
+   if (c->len == 0) {
+      if (b->len > 0)
+         b->done = 1;
+      else
+         c->rc = 2;
+      return 0;
+   }
+   if (c->len > FW_BUFSZ) {
+      c->rc = 3;
+      return 0;
+   }
+   rc = blob_write_flat(b, c->buf, c->len);
+   c->rc = rc ? (USHORT)(-rc) : 0;
+   return 0;
 }
 
 /* ---- INITCOMPLETE (template -> mac32_init) -------------------------------------------------------- */
@@ -704,10 +795,21 @@ int MAC32_CALL mac32_init(struct mac32 *m, const char *args)
       SVC->log(M, "IWLWIFI: could not be loaded: no defer (context hook)");
       return 1;
    }
+   if (g_opt_f >= 2 && !g_hw_ready && !g_hw_failed &&
+       g_fwblob.done && (!hw_pnvm_name() || g_pnvmblob.done)) {
+      nic_lock();
+      g_boot_defer_irq = (USHORT)(g_opt_f == 2 ? 1 : 0);
+      g_boot_up_rc = (USHORT)hw_up();
+      g_boot_defer_irq = 0;
+      nic_unlock();
+   }
    if (!g_opt_q) {
       SVC->log(M, "IWLWIFI: %s, MAC32 build " DRV_VERSION ", IRQ %u", hw_name(), (unsigned)g_pci_irq);
-      SVC->log(M, "IWLWIFI: copy the firmware file %s to \\DEV\\WRND32$ (STARTUP.CMD) before the first join", hw_fw_name());
-      if (!g_cfgmac)
+      if (g_fwblob.done)
+         SVC->log(M, "IWLWIFI: firmware %s loaded at boot%s", hw_fw_name(), g_hw_ready ? ", adapter up" : ", bring-up failed (see the status text)");
+      else
+         SVC->log(M, "IWLWIFI: no firmware read at boot: copy %s to \\DEV\\WRND32$ (STARTUP.CMD)", hw_fw_name());
+      if (!g_cfgmac && !g_hw_ready)
          SVC->log(M, "IWLWIFI: the adapter's address is known only after the firmware runs: set NETADDRESS in PROTOCOL.INI (IWLMAC.CMD)");
    }
    return 0;

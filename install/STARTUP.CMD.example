@@ -1,7 +1,7 @@
 @echo off
 rem STARTUP.CMD lines for the MAC32 build of the iwlwifi OS/2 driver (branch mac32).
-rem The MAC32 template header does no file I/O at INIT, so the firmware is NOT loaded at boot: copy it to the
-rem GenMAC device once the system is up. Use the file the status text names (FWFILE=), e.g. for a 6200:
+rem Normally NOT needed: this build loads the firmware at boot from C:\IBMCOM\MACS\IWLWIFI\ (through the IWLHLP$ helper
+rem of the template). Use these lines only with /NOFW, or if the file is elsewhere. For a 6200:
 copy /b C:\IBMCOM\MACS\IWLWIFI\iwlwifi-6000-4.ucode \DEV\WRND32$ > nul
 rem To retry a failed start:      echo up > \DEV\WRND32$
 rem The state at any time:        copy \DEV\WRND32$ con

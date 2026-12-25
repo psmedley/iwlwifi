@@ -11,6 +11,7 @@ import KEE_41                  KEE.41
 import DOSOPEN                 DOSCALLS.70
 import DOSCLOSE                DOSCALLS.59
 import DOSWRITE                DOSCALLS.138
+import DOSREAD                 DOSCALLS.137
 import DOSDEVIOCTL             DOSCALLS.53
 import DosFlatDS               DOSCALLS.370
 
