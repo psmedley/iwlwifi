@@ -14,56 +14,55 @@ been run on OS/2 yet**, so everything below is from reading the draft, not from 
 
 ## Questions
 
-**Firmware and files**
+**Firmware and files** (the file location, `\IBMCOM\MACS\IWLWIFI\`, is agreed with Arca Noae)
 
 1. Would you add a service for this (`file_load( m, name, &buf, &len )` at INITCOMPLETE, or a template hook that reads a file the MAC names)?
    It would replace the helper device. If you prefer the helper, is a second device header in the same file (opened by INIT at ring 3, while
    the MAC's own device is still in INIT) something you guarantee, or does it just happen to work?
-2. Where should firmware live? We read `\IBMCOM\MACS\IWLWIFI\` (and the same on `C:`). Is there a convention for MAC32 modules?
 
 **Addresses**
 
-3. Our adapter's own MAC address is known only after the firmware has run (OTP/NVM read through the firmware), which is after
+2. Our adapter's own MAC address is known only after the firmware has run (OTP/NVM read through the firmware), which is after
    `mac32_init` unless the firmware was loaded at boot. May a MAC change `perm_addr` / `cur_addr` after `mac32_init`, and when does the
    stack read them (registration, open, every time)? Today the user can set NETADDRESS, and a helper script writes the real one into
    PROTOCOL.INI.
-4. Who applies a PROTOCOL.INI `NETADDRESS`: PROTMAN (through `set_station_addr`, which a Wi-Fi MAC leaves NULL), or the MAC? We read it
+3. Who applies a PROTOCOL.INI `NETADDRESS`: PROTMAN (through `set_station_addr`, which a Wi-Fi MAC leaves NULL), or the MAC? We read it
    ourselves with `ini_get`.
 
 **Interrupts**
 
-5. `irq_attach_msi`: may it be called late, at task time from a strategy request (the firmware can be copied to `\DEV\WRND32$` after
+4. `irq_attach_msi`: may it be called late, at task time from a strategy request (the firmware can be copied to `\DEV\WRND32$` after
    boot and the card brought up then), and again after `irq_detach` (the card can be stopped and started: `echo up > \DEV\WRND32$`)? We
    attach at bring-up, which is at INITCOMPLETE with boot firmware and later without it.
-6. With MSI the draft says the handler still masks the card. Is the EOI for an MSI vector sent by PROTMAN in the same way as for a
+5. With MSI the draft says the handler still masks the card. Is the EOI for an MSI vector sent by PROTMAN in the same way as for a
    line (the draft says "our code sends the EOI")? MSI was seen working in QEMU only; we will report from a 7265 machine, which needed
    MSI on `main`.
-7. `irq_attach` takes a level and says "shared". For a card behind a PCIe root port with INTx routed to a level other than the PCI
+6. `irq_attach` takes a level and says "shared". For a card behind a PCIe root port with INTx routed to a level other than the PCI
    line register's value (we see machines where the register is wrong), is there a way to ask PROTMAN which level the card really uses?
 
 **Calling the stack**
 
-8. `rx_deliver` runs the stack's whole input path on our stack (4 KB kernel stack in all). How much of it does that use, worst case, and
+7. `rx_deliver` runs the stack's whole input path on our stack (4 KB kernel stack in all). How much of it does that use, worst case, and
    how deep does `transmit` go from inside it? Our static estimate: the driver's own chains are 1.2 to 1.5 KB at most, about 0.5 to
    0.7 KB deep when `rx_deliver` is called from inside the receive loop (every 16 frames), plus up to 0.6 KB for a `transmit` inside it.
    Would you rather have us flush only after the pass (a larger batch, 256 frames, shallower stack)?
-9. `link( m, up, bps )`: a Wi-Fi link changes speed often (rate adaptation, 1 to 1200 Mb/s). Is it fine to call `link` with a new
+8. `link( m, up, bps )`: a Wi-Fi link changes speed often (rate adaptation, 1 to 1200 Mb/s). Is it fine to call `link` with a new
    `bps` while up, how often, and does the stack react to a changed speed alone (no down/up)? And when we roam (down, then up within a
    second), do TCP connections survive, or does the stack reset them on `link( 0 )`? We keep the link down while not keyed.
-10. Is a defer, `transmit` and a strategy request (GENIOCTL on our own device: scan, join, set keys) serialised by the same 16-bit driver
+9. Is a defer, `transmit` and a strategy request (GENIOCTL on our own device: scan, join, set keys) serialised by the same 16-bit driver
     lock? We assumed yes for strategy requests and guard the card ourselves against the rest; the draft only promises it for defers and ops.
 
 **Cards and modules**
 
-11. Two adapters in one machine: the template has one `mac32_card` per file. Is the intended answer one module file per card (a
+10. Two adapters in one machine: the template has one `mac32_card` per file. Is the intended answer one module file per card (a
     second copy under another name), or can a file register several cards? We support one.
-12. Wi-Fi: is there, or will there be, anything for the things a wireless card has and Ethernet has not (scan results, SSID, signal) in
+11. Wi-Fi: is there, or will there be, anything for the things a wireless card has and Ethernet has not (scan results, SSID, signal) in
     the stack? We keep them in a private GenMAC OID device (`\DEV\WRND32$`) that the supplicant and the XWLAN tools open, and tell the
     stack only `link` and the frames. `get_filter` / `get_mclist` are read and ignored (an associated station sees what it sees).
 
 **Memory**
 
-13. `dma_alloc`: we take 24 blocks of 64 KB at INITCOMPLETE and a few larger ones for the AX200 and later (up to 2 MB). Is there a limit
+12. `dma_alloc`: we take 24 blocks of 64 KB at INITCOMPLETE and a few larger ones for the AX200 and later (up to 2 MB). Is there a limit
     on the total a module may hold resident, and what happens when `dma_alloc` fails at boot on a small machine? `dma_alloc` "may cross
     a 64 KB line": our cards take rings of up to 64 KB; do you mean that physical contiguity is kept across the line?
 
