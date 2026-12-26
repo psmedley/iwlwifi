@@ -250,7 +250,7 @@ static int pnvm_load_from_blob(BLOB *src, ULONG base, ULONG len)
 
          pos += pad;
          if (s0 == g_sku_id[0] && s1 == g_sku_id[1] && s2 == g_sku_id[2]) {
-            ULONG seg_off[UCODE_SECT_MAX], seg_len[UCODE_SECT_MAX];
+            static ULONG seg_off[UCODE_SECT_MAX], seg_len[UCODE_SECT_MAX];   /* not on the stack (4 KB under MAC32); the bring-up is serialised */
             USHORT nseg = 0, hw_match = 0, i;
             ULONG sha1 = 0UL, tot = 0UL, p2 = pos;
 

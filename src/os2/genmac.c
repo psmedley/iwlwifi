@@ -417,13 +417,16 @@ out:
    *out_len = olen;
 }
 
+/* The reads while a scan runs (no nic_lock): one buffer, a spinlock of its own. Not on the stack: MAC32 ops run on a 4 KB kernel stack. */
+static UCHAR  g_fast_buf[512];
+static USHORT g_fast_lk;
+
 void dd_genmac_ioctl(RP_GENIOCTL *rp)
 {
    ULONG  par[4];
    void  *par_flat, *dat_flat = NULL;
    ULONG  oid, st = NDIS_STATUS_SUCCESS, olen = 0;
    USHORT dlen, par_sz;
-   UCHAR  fast_buf[512];
    UCHAR *kbuf;
    int    fast, is_set;
 
@@ -466,9 +469,10 @@ void dd_genmac_ioctl(RP_GENIOCTL *rp)
    fast   = (g_scanning && g_hw_ready && !is_set && oid != OID_802_11_BSSID_LIST);
 
    if (fast) {
-      if (dlen > sizeof(fast_buf))
-         dlen = (USHORT)sizeof(fast_buf);
-      kbuf = fast_buf;
+      if (dlen > sizeof(g_fast_buf))
+         dlen = (USHORT)sizeof(g_fast_buf);
+      rt_lock_acquire(&g_fast_lk, 6);
+      kbuf = g_fast_buf;
    } else {
       nic_lock();
       kbuf = g_ioctl_buf;
@@ -508,6 +512,8 @@ void dd_genmac_ioctl(RP_GENIOCTL *rp)
       if (copy_n && KernCopyOut(dat_flat, kbuf, copy_n) != 0) {
          if (!fast)
             nic_unlock();
+         else
+            rt_lock_release(&g_fast_lk);
          rp->rph.Status |= STDON | STERR | ERROR_I24_GEN_FAILURE;
          return;
       }
@@ -515,6 +521,8 @@ void dd_genmac_ioctl(RP_GENIOCTL *rp)
 
    if (!fast)
       nic_unlock();
+   else
+      rt_lock_release(&g_fast_lk);
 
    par[1] = st;
    par[2] = olen;
