@@ -1,6 +1,6 @@
 # The MAC32 build (branch `mac32`)
 
-A pure 32-bit version of the driver for OS2TCPIP's MAC32 interface (draft 0.4, `src/mac32/mac32.h`, 0BSD). It replaces the
+A pure 32-bit version of the driver for OS2TCPIP's MAC32 interface (draft 0.5, interface 1.1, `src/mac32/mac32.h`, 0BSD). It replaces the
 NDIS 2 face and all of the driver's own 16-bit code. The chip core (`iwl/`) and the 802.11 station (`wlan/`) are the same as on
 `main`.
 
@@ -40,8 +40,8 @@ supplicant) open the same device as before. The PROTOCOL.INI section is unchange
    the firmware runs, `perm_addr` is zero and `cur_addr` is NETADDRESS from PROTOCOL.INI if set. Run `IWLMAC.CMD` once (it writes the adapter's real
    address into PROTOCOL.INI) and reboot. `ndis_set_mac` updates the card structure when the address becomes known, but the
    stack may have read it earlier.
-3. **MSI and Resource Manager registration are not MAC32 services; they are an addition to the template** (`MAC32_EXT`, on by default; 0BSD). Both are IDC calls into 16-bit drivers (`ACPICA$`, `RESMGR$`), so `mac32hdr.asm` makes them at INITCOMPLETE and `mac32/m32ext.c` decides what to call: it finds the two drivers in the driver chain (with the selector checks `main` uses), the template fetches the PSD function table, and `irq_hook` asks the PSD for an MSI vector (a flat 32-bit call, as on `main`) and gives it to `svc->irq_attach`. If the stack refuses the vector, the card's MSI enable bit is cleared again and the legacy line is used. The RM calls (RMCreateDriver, RMCreateAdapter, then the interrupt resource) run as small scripts the template executes. `MSI = 0` and `RM = 0` in PROTOCOL.INI turn them off; `copy \DEV\WRND32$ con` shows `MSI=`, `RM stage=`. **Untested, and one unknown:** `irq_attach` takes a level and the specification says "shared"; whether PROTMAN accepts an MSI vector as a level, and sends the EOI for it correctly, is for the specification's authors (question 6) to say. If it refuses, the fallback above applies.
-4. **(RM is item 3.)** The interrupt resource is registered only if the line is hooked at INITCOMPLETE (boot firmware loaded); with the firmware copied later the adapter is registered without it.
+3. **MSI** is `irq_attach_msi` of interface 1.1 (`MAC32_HAS` is asked first, so the driver also runs on a PROTMAN of 1.0, on the legacy line): PROTMAN gets the vector from ACPI.PSD and sets the card up; if it says -1 the legacy line is used. It needs the PROTMAN planned for 1.0.0.17. `MSI = 0` or `IRQ = n` in PROTOCOL.INI keep the legacy line. The status text shows `MSI=` and `stage=` (1 = PROTMAN of 1.0, 4 = MSI, 5 = refused). MSI was seen working in QEMU only, per the draft.
+4. **Resource Manager registration is still not a MAC32 service**; it stays an addition to the template (`MAC32_EXT`, on by default, 0BSD): the template makes the `RESMGR$` IDC calls at INITCOMPLETE (driver, adapter, and the interrupt resource when the line is hooked then) as small scripts driven by `mac32/m32ext.c`. `RM = 0` turns it off. Untested; with late firmware the adapter is registered without the interrupt.
 5. **Two CPUs** are covered by the defer guard and `sta_tx`'s lock only. The strategy path is assumed to run under the same kernel
    16-bit driver lock as the defer function; this has not been checked.
 
@@ -57,3 +57,7 @@ make -C src
 ```
 
 `wlink` accepts the template's link options (`mixed1632`, `nofarcalls`), so JWlink is not needed. The result is `src/IWLWIFI.OS2`.
+
+## Draft 0.5 notes that were taken in
+
+The template and header are 0.5's (`MAC32_BANNER` is set; `MAC32_FAILCALLS` is not, because the strategy path of this driver would touch a card that was never set up); the transmit counters are added to under a lock (two CPUs); `SHUTDOWN` stops the card. Not audited: the 4 KB kernel stack of `mac32_init`, the ops and the defers (the core was written for a bigger one; large locals have not been hunted), and the pass bound of 256 frames before `rx_deliver`.

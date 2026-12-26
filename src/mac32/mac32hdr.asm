@@ -26,16 +26,22 @@
 ;           file in 4 KB pieces and sends them one by one to mac32_fwfeed( m, ctl ). Best effort: any failure just
 ;           leaves the firmware to be copied to the device later. mac32_fwinfo / mac32_fwfeed are not called when
 ;           MAC32_FWFEED is not defined.
-; Option  : MAC32_EXT (mac32cfg.inc), another addition of the iwlwifi MAC (0BSD): MSI through ACPI.PSD and Resource
-;           Manager registration, which MAC32 v1 does not offer. Both are IDC calls into 16-bit drivers (ACPICA$, RESMGR$),
-;           so INITCOMPLETE makes them here, driven by the 32-bit code: mac32_extpre( m, ext ) finds the two drivers and
+; Option  : MAC32_EXT (mac32cfg.inc), another addition of the iwlwifi MAC (0BSD): Resource Manager registration, which MAC32
+;           does not offer: an IDC call into a 16-bit driver (RESMGR$),
+;           so INITCOMPLETE makes it here, driven by the 32-bit code: mac32_extpre( m, ext ) finds the two drivers and
 ;           mac32_extnext( m, ext ) hands out a script of RM calls (ext.nscript entries, 0 = done) which run_script runs.
-;           The PSD function table is fetched here (psd_fetch) and used by the 32-bit side.
 ; Exports : the device header (first in the 16-bit data object),
 ;           _end_of_code, _end_of_data
 ; Notes   : - mac32cfg.inc (the MAC's, on the include path) defines
 ;             MAC32_DEVNAME, the 8-character device name, e.g.
 ;               MAC32_DEVNAME equ <'RTL8125$'>
+;             and may define MAC32_BANNER, a text (at most 60 characters)
+;             that INIT shows after the name once MAC32$ took the card:
+;               MAC32_BANNER equ <'RTL8125 1.0, 32-bit driver'>
+;             and MAC32_FAILCALLS (equ 1): after a mac32_init that failed
+;             requests still go to mac32_strategy, so that the MAC can say
+;             why through its own device (m->svc is set, but only log and
+;             ini_get may be used). SHUTDOWN then comes too.
 ;           - The link needs: format os2 lx physdevice, option mixed1632,
 ;             and the imports KEE_40 KEE.40, KEE_41 KEE.41, DOSOPEN
 ;             DOSCALLS.70, DOSCLOSE DOSCALLS.59, DOSWRITE DOSCALLS.138,
@@ -54,15 +60,32 @@
 ;
 ;   This file is part of the os2tcpip project, a rebuild of the OS/2
 ;   MPTN components with Open Watcom v2 (>29 Nov2026 snapshot),
-;   JWasm and JWlink. MAC32 is the project's own interface; this file and mac32.h are 0BSD so that a MAC under any licence
+;   JWasm and JWlink. MAC32 is the project's own interface (plans 55,
+;   56); this file and mac32.h are 0BSD so that a MAC under any licence
 ;   can use them.
 ;
 ; ========================================================================
 ;
 ; Written with AI assistance (Claude Opus 5.5 by Anthropic) under the
 ; direction and review of the maintainer. Built with Open Watcom 2.0 on
-; Linux, Windows XP and OS/2. Corrections are welcome.
+; Linux, Windows XP and ArcaOS 5.1. Corrections are welcome.
 ;
+; ========================================================================
+;
+; Change log:
+;
+;   2026-12-21  MG  Initial version (plan 56 step 1). Ernie's review of
+;                   !917: INIT reloads the packet pointer after the DOS
+;                   calls; 810Ch without a card; the name's length is
+;                   checked.
+;   2026-12-21  MG  cardflat is a flat offset (dd offset FLAT:...): without
+;                   "offset" JWasm made it a 16:16 alias pointer (LX fixup
+;                   type 13h), and PROTMAN's MAC32$ trapped (000E, CR2
+;                   2AD000B8) reading the card (plan 56 step 2a test).
+;   2026-12-24  MG  MAC32_BANNER (optional): a line on the screen at INIT
+;                   (a tester missed VTNET32's). The card's address and
+;                   IRQ are known only at INITCOMPLETE, too late for one.
+;   2026-12-25  MG  MAC32_FAILCALLS (optional; Paul Smedley's review).
 ;**************************************************************************
 
         .386p
@@ -80,7 +103,7 @@ ENDIF
 IFDEF MAC32_EXT
 SC_N            equ     6               ; script entries
 SC_SZ           equ     28              ; fn dw, nbytes dw, rc dd, args 20 bytes
-EXT_BLK         equ     204             ; offset of the 384 byte RM block in ext
+EXT_BLK         equ     188             ; offset of the 384 byte RM block in ext
 ENDIF
 MAC32_IOC_CAT   equ     81h             ; mac32.h
 MAC32_IOC_REGISTER equ  70h
@@ -140,8 +163,9 @@ ENDIF
         dd      10h                     ; capabilities: InitComplete
 devhlp  dd      0
 rpsave  dd      0                       ; INIT's packet: the DOS calls may
-                                        ; change ES and BX
-initok  db      0                       ; 1 once mac32_init returned 0
+                                        ; change ES and BX (Ernie, !917)
+initok  db      0                       ; 1 once mac32_init returned 0 (or
+                                        ; failed, with MAC32_FAILCALLS)
 cardflat dd     offset FLAT:_mac32_card ; the IOCtl's parameter (flat; without
                                         ; "offset" a 16:16 pointer)
 hfile   dw      0
@@ -151,17 +175,11 @@ IFDEF MAC32_EXT
 ; struct m32ext (m32ext.c): the 32-bit side reads and writes it by its flat address.
 ext     LABEL   BYTE
 ext_far dd      0                       ; +0   16:16 address of ext
-ext_psd dw      6 dup (0)               ; +4   ACPICA$ IDC record: real ofs/cs, protected ofs/cs, 0, data selector
-ext_rm  dw      6 dup (0)               ; +16  RESMGR$ IDC record
-ext_tbl dd      0                       ; +28  PSD function table (psd_fetch)
-ext_n   dw      0                       ; +32  entries in the script
+ext_rm  dw      6 dup (0)               ; +4   RESMGR$ IDC record: real ofs/cs, protected ofs/cs, 0, data selector
+ext_n   dw      0                       ; +16  entries in the script
 ext_pad dw      0
-ext_sc  db      SC_N * SC_SZ dup (0)    ; +36
-ext_blk db      384 dup (0)             ; +204 RM structures (16:16 pointers into it)
-psd_pkt db      1Dh, 0, 10h, 0, 0, 0, 0, 0
-        db      0, 0, 0, 0, 0, 88h, 9Fh, 0
-        db      0, 0, 0
-psd_res db      10 dup (0)
+ext_sc  db      SC_N * SC_SZ dup (0)    ; +20
+ext_blk db      384 dup (0)             ; +188 RM structures (16:16 pointers into it)
 sv_sp   dw      0
 sv_bp   dw      0
 sv_ent  dw      0
@@ -173,6 +191,10 @@ m_nomac_len equ $ - m_nomac
 m_refused db    'MAC32$ refused the registration, rc '
 m_refused_len equ $ - m_refused
 m_rc    db      '0000', 13, 10
+IFDEF MAC32_BANNER
+m_banner db     MAC32_BANNER, 13, 10
+m_banner_len equ $ - m_banner
+ENDIF
 IFDEF MAC32_FWFEED
 dhelp   db      '\DEV\', MAC32_HLPNAME, 0
 hhelp   dw      0
@@ -424,39 +446,6 @@ ENDIF
 
 IFDEF MAC32_EXT
 ;**************************************************************************
-; Function: psd_fetch
-; Purpose : IDC call into ACPICA$ (the record in ext_psd): the PSD function
-;           table pointer, which the PSD writes at psd_pkt+13h, into ext_tbl.
-;**************************************************************************
-psd_fetch PROC NEAR
-        pushad
-        push    es
-        mov     dword ptr ext_tbl, 0
-        mov     dword ptr psd_res, 0
-        cmp     dword ptr ext_psd+4, 0
-        je      pf_done
-        push    ds
-        pop     es
-        push    dword ptr ext_psd+4     ; the PSD's IDC entry (ofs:cs)
-        mov     bp, sp
-        mov     ax, word ptr ext_psd+0Ah        ; its data selector
-        push    es
-        mov     bx, offset psd_pkt
-        push    bx
-        mov     ds, ax
-        call    dword ptr ss:[bp]
-        add     sp, 8
-        mov     ax, DGROUP
-        mov     ds, ax
-        mov     eax, dword ptr psd_res
-        mov     ext_tbl, eax
-pf_done:
-        pop     es
-        popad
-        ret
-psd_fetch ENDP
-
-;**************************************************************************
 ; Function: rm_one
 ; Purpose : One Resource Manager call, the way Drv32's CallRM makes it: DS:SI
 ;           = script entry (fn, nbytes, rc, args), the arguments C-ordered
@@ -599,9 +588,8 @@ st_gen: mov     word ptr es:[bx+3], ST_GENFAIL
         jmp     st_out
 st_initc:
 IFDEF MAC32_EXT
-        mov     ax, 5                   ; mac32_extpre: finds ACPICA$ and RESMGR$
+        mov     ax, 5                   ; mac32_extpre: finds RESMGR$
         call    ext_call
-        call    psd_fetch
         call    ext_run                 ; RM: the driver and the adapter
 ENDIF
         mov     ax, ds                  ; flat args
@@ -618,10 +606,14 @@ ENDIF
         push    word ptr 1              ; mac32_init
         call    call32
         add     sp, 6
+IFNDEF MAC32_FAILCALLS
         or      eax, eax
         jnz     st_ic1
+ENDIF
         mov     initok, 1
 IFDEF MAC32_EXT
+        test    eax, eax
+        jnz     st_ic1
         call    ext_run                 ; RM: the interrupt resource, now that the line is hooked
 ENDIF
 st_ic1: mov     word ptr es:[bx+3], ST_DONE
@@ -770,6 +762,11 @@ in_hex1:
         jmp     in_fail
 
 in_ok:
+IFDEF MAC32_BANNER
+        mov     si, offset m_banner
+        mov     cx, m_banner_len
+        call    say
+ENDIF
 IFDEF MAC32_FWFEED
         call    fwload
 ENDIF
@@ -780,6 +777,21 @@ ENDIF
         ret
 
 in_fail:                                ; SI, CX: the text after the name
+        call    say
+        les     bx, rpsave
+        mov     word ptr es:[bx+14], 0
+        mov     word ptr es:[bx+16], 0
+        mov     word ptr es:[bx+3], ST_QUIETFAIL
+        ret
+init    ENDP
+
+;**************************************************************************
+; Function: say
+; Purpose : One line on the screen at INIT: the device name and a text.
+; Parameters: SI, CX - the text (DS) and its length.
+; Notes   : The DOS calls may change ES and BX.
+;**************************************************************************
+say     PROC NEAR
         push    si
         push    cx
         push    word ptr 1              ; DosWrite( 1, name, 10, &n )
@@ -798,12 +810,8 @@ in_fail:                                ; SI, CX: the text after the name
         push    ds
         push    offset nwritten
         call    DOSWRITE
-        les     bx, rpsave
-        mov     word ptr es:[bx+14], 0
-        mov     word ptr es:[bx+16], 0
-        mov     word ptr es:[bx+3], ST_QUIETFAIL
         ret
-init    ENDP
+say     ENDP
 
 _end_of_code LABEL BYTE
 MAINSEG ENDS

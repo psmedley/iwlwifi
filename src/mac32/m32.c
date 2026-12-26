@@ -302,8 +302,6 @@ static void MAC32_CALL m32_timer(struct mac32 *m)
 
 extern UCHAR g_msi, g_msi_irq, g_nomsi;
 extern USHORT g_msi_stage;
-int msi_alloc(UCHAR *irq);
-void msi_disable(void);
 
 int irq_hook(void)
 {
@@ -312,20 +310,17 @@ int irq_hook(void)
    if (g_irq_hooked)
       return 0;
    if (!g_nomsi && !g_irq_force) {                      /* MSI through ACPI.PSD (m32ext.c), the legacy line if refused */
-      UCHAR mv = 0;
-
-      if (!msi_alloc(&mv)) {
-         g_msi_irq = mv;
-         if (SVC->irq_attach(M, mv, m32_isr) == 0) {
+      if (MAC32_HAS(M, irq_attach_msi)) {               /* interface 1.1: PROTMAN gets the vector from ACPI.PSD and sets the card up */
+         if (SVC->irq_attach_msi(M, g_pci_loc, m32_isr) == 0) {
             g_msi = 1;
-            g_pci_irq = mv;
+            g_msi_stage = 4;
             g_irq_hooked = 1;
             g_tmr_hooked = (USHORT)(SVC->timer(M, 32, m32_timer) == 0);
             return 0;
          }
-         g_msi_stage = 5;                               /* vector allocated but refused: back to the legacy line */
-         msi_disable();
-      }
+         g_msi_stage = 5;                               /* none (card, system or ACPI.PSD): the legacy line, as before */
+      } else
+         g_msi_stage = 1;                               /* a PROTMAN of 1.0 */
    }
    if (g_pci_irq == 0 || g_pci_irq == 0xFF)
       return -1;
@@ -534,6 +529,15 @@ static void MAC32_CALL m32_close(struct mac32 *m)
    g_link_known = 0;
 }
 
+static USHORT g_stlk;                                   /* the transmit counters: added to on every CPU */
+
+static void m32_txerr(struct mac32_stats *s)
+{
+   rt_lock_acquire(&g_stlk, 4);
+   s->tx_err++;
+   rt_lock_release(&g_stlk);
+}
+
 static int MAC32_CALL m32_transmit(struct mac32 *m, const void *frame, unsigned len)
 {
    struct mac32_stats *s = &m->stats;
@@ -541,17 +545,18 @@ static int MAC32_CALL m32_transmit(struct mac32 *m, const void *frame, unsigned 
    int                 r;
 
    if (!g_opened || !g_hw_ready || !g_joined) {
-      s->tx_err++;
+      m32_txerr(s);
       return MAC32_NOLINK;
    }
    if (len < 14 || len > 1514) {
-      s->tx_err++;
+      m32_txerr(s);
       return MAC32_OK;                                  /* dropped, counted */
    }
    r = sta_tx((UCHAR *)f, (USHORT)len);
    if (!g_irq_count && !g_in_hook)                      /* no interrupts: reap received frames / transmit results now */
       hook_arm();
    if (r == 0) {
+      rt_lock_acquire(&g_stlk, 4);
       s->tx_frames++;
       s->tx_bytes += len;
       if (f[0] & 1) {
@@ -560,6 +565,7 @@ static int MAC32_CALL m32_transmit(struct mac32 *m, const void *frame, unsigned 
          else
             s->tx_mcast++;
       }
+      rt_lock_release(&g_stlk);
       return MAC32_OK;
    }
    if (r == -2) {
@@ -567,7 +573,7 @@ static int MAC32_CALL m32_transmit(struct mac32 *m, const void *frame, unsigned 
       hook_arm();
       return MAC32_BUSY;
    }
-   s->tx_err++;
+   m32_txerr(s);
    return MAC32_NOLINK;
 }
 

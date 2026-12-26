@@ -6,3 +6,5 @@ MAC32_FWFEED    equ     1
 MAC32_HLPNAME   equ     <'IWLHLP$ '>
 ; MSI (ACPI.PSD) and Resource Manager registration: IDC calls made by the template at INITCOMPLETE (see mac32hdr.asm)
 MAC32_EXT       equ     1
+; a line on the screen at INIT, after the name, once MAC32$ took the card (interface 1.1 template)
+MAC32_BANNER    equ     <'Intel WiFi (iwlwifi), 32-bit driver'>

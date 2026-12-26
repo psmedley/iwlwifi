@@ -1,14 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * m32ext.c - MSI through ACPI.PSD and Resource Manager registration for the MAC32 build.
+ * m32ext.c - Resource Manager registration for the MAC32 build. (MSI is irq_attach_msi of interface 1.1: m32.c.)
  *
- * MAC32 v1 offers neither (specification question 6), and both are IDC calls into 16-bit drivers, so the template
+ * MAC32 does not offer RM registration, and it is an IDC call into a 16-bit driver, so the template
  * (mac32hdr.asm, MAC32_EXT) makes the calls at INITCOMPLETE and this file decides what to call:
- *   mac32_extpre   finds the ACPICA$ and RESMGR$ drivers (a walk of the driver chain, like Drv32's Dev32Help_FindDD).
- *                  The template then fetches the PSD function table (ext->psd_tbl).
+ *   mac32_extpre   finds the RESMGR$ driver (a walk of the driver chain, like Drv32's Dev32Help_FindDD).
  *   mac32_extnext  the next script of Resource Manager calls (0 entries = none): RMCreateDriver, RMCreateAdapter, and,
  *                  once the interrupt is hooked, RMAllocResource and RMModifyResources for it.
- *   msi_alloc      (from irq_hook) one MSI vector for our bus/device/function from the PSD, a flat 32-bit call.
  * All of it is best effort: any failure leaves the legacy shared interrupt (and no RM entry) as before.
  */
 #include "drv.h"
@@ -17,7 +15,7 @@
 
 extern struct mac32 MAC32_CALL mac32_card;
 extern void load_ini(void);
-extern UCHAR g_nomsi, g_norm;
+extern UCHAR g_norm;
 extern ULONG g_pci_loc;
 
 UCHAR  g_msi, g_msi_irq;
@@ -32,8 +30,7 @@ struct scr {
 
 struct m32ext {
    ULONG  far16;                        /* 16:16 address of this block (offset in the low word) */
-   USHORT psd_att[6], rm_att[6];
-   ULONG  psd_tbl;
+   USHORT rm_att[6];
    USHORT nscript, pad;
    struct scr sc[6];
    UCHAR  blk[384];
@@ -104,12 +101,9 @@ int MAC32_CALL mac32_extpre(struct mac32 *m, void *ctl)
    g_ext = e;
    g_stage = 0;
    for (i = 0; i < 6; i++)
-      e->psd_att[i] = e->rm_att[i] = 0;
-   e->psd_tbl = 0;
+      e->rm_att[i] = 0;
    e->nscript = 0;
-   load_ini();                                          /* MSI = 0, RM = 0 */
-   if (!g_nomsi)
-      g_msi_stage = (USHORT)(drv_find("ACPICA$ ", e->psd_att) ? 0x100 : 0);
+   load_ini();                                          /* RM = 0 */
    if (!g_norm) {
       g_rm_stage = (USHORT)(drv_find("RESMGR$ ", e->rm_att) ? 0x100 : 1);
    }
@@ -285,75 +279,4 @@ int MAC32_CALL mac32_extnext(struct mac32 *m, void *ctl)
       break;
    }
    return 0;
-}
-
-/* ---- MSI through ACPI.PSD ---------------------------------------------------------------------------------- */
-/* The PSD is cdecl but does not preserve ebx/esi/edi (and its stack handling is not trusted): every register and the stack
- * pointer are saved in globals around the call. */
-static ULONG g_psd_esp, g_psd_ret, g_msi_cnt, g_psd_req[2];
-static USHORT g_msi_addr[4];
-static UCHAR  g_msi_v;
-extern int psd_call3(ULONG fn, void *a, void *b, void *c);
-#pragma aux psd_call3 = "pushad" "mov g_psd_esp,esp" "push ecx" "push ebx" "push edx" "call eax" "mov esp,g_psd_esp" "mov g_psd_ret,eax" "popad" "mov eax,g_psd_ret" parm [eax] [edx] [ebx] [ecx] value [eax] modify [eax ebx ecx edx esi edi];
-extern int psd_call1(ULONG fn, void *a);
-#pragma aux psd_call1 = "pushad" "mov g_psd_esp,esp" "push edx" "call eax" "mov esp,g_psd_esp" "mov g_psd_ret,eax" "popad" "mov eax,g_psd_ret" parm [eax] [edx] value [eax] modify [eax ebx ecx edx esi edi];
-static UCHAR g_psd_ver[0x24];
-static UCHAR g_psd_neg;
-
-/* One MSI vector for our PCI function. 0 = *irq has it; else: none (legacy). */
-int msi_alloc(UCHAR *irq)
-{
-   ULONG tbl;
-   int   rc;
-
-   if (g_nomsi || !g_ext || !g_ext->psd_tbl)
-      return -1;
-   tbl = g_ext->psd_tbl;
-   g_msi_cnt = 1; g_msi_v = 0;
-   g_msi_stage = 2;
-   if (*(ULONG *)tbl != 0x8CUL)
-      return -2;
-   if (!g_psd_neg) {
-      g_psd_req[0] = 0x8DUL;
-      g_psd_req[1] = (ULONG)(void *)g_psd_ver;
-      psd_call1(*(ULONG *)(tbl + 0x84), g_psd_req);
-      g_psd_neg = 1;
-   }
-   g_msi_stage = 3;
-   g_msi_addr[0] = 0;
-   g_msi_addr[1] = (USHORT)(g_pci_bdf >> 8);
-   g_msi_addr[2] = (USHORT)((g_pci_bdf >> 3) & 0x1F);
-   g_msi_addr[3] = (USHORT)(g_pci_bdf & 7);
-   rc = psd_call3(*(ULONG *)(tbl + 4), g_msi_addr, &g_msi_cnt, &g_msi_v);
-   g_msi_rc = rc;
-   if (rc || !g_msi_v)
-      return -3;
-   *irq = g_msi_v;
-   g_msi_stage = 4;
-   return 0;
-}
-
-/* The vector was allocated but the stack would not hook it: turn the card's MSI off again (the PSD enabled it), so that
- * the legacy line works. The capability list through svc->pci_read / pci_write. */
-void msi_disable(void)
-{
-   uint32_t v;
-   UCHAR p;
-   USHORT n;
-
-   if (mac32_card.svc->pci_read(&mac32_card, g_pci_loc, 0x34, 1, &v))
-      return;
-   p = (UCHAR)v;
-   for (n = 0; p >= 0x40 && n < 48; n++) {
-      if (mac32_card.svc->pci_read(&mac32_card, g_pci_loc, p, 2, &v))
-         return;
-      if ((UCHAR)v == 0x05) {                           /* MSI capability: clear the enable bit of its control word */
-         uint32_t c;
-
-         if (!mac32_card.svc->pci_read(&mac32_card, g_pci_loc, (unsigned)p + 2, 2, &c))
-            mac32_card.svc->pci_write(&mac32_card, g_pci_loc, (unsigned)p + 2, 2, c & ~1UL);
-         return;
-      }
-      p = (UCHAR)(v >> 8);
-   }
 }
