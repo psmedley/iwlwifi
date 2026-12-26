@@ -458,9 +458,13 @@ static void m32_finish_req(void)
 }
 
 /* The context hook / defer function (task time, outside interrupt time). */
+/* A defer pass drains the receive ring as it was at its start (at most one ring: 256 buffers, 64 on the 3945), with rx_deliver
+ * after every 16 frames, so the stack never holds more than 16 of ours; the loop below is what a flood could keep going. */
+#define M32_MAXPASS  8
+
 static void MAC32_CALL m32_defer(struct mac32 *m)
 {
-   USHORT d;
+   USHORT d, pass = 0;
    ULONG  t0, t1, w0;
    static USHORT g_chain, g_empty;
 
@@ -507,8 +511,10 @@ static void MAC32_CALL m32_defer(struct mac32 *m)
          g_busy_win = 0;
          g_win_t = t1;
       }
-   } while (g_redo);
+   } while (g_redo && ++pass < M32_MAXPASS);          /* a flood re-arms the defer for ever: bound the loop (mac32.h Notes) */
    rt_lock_release(&g_dfr);
+   if (g_redo)
+      hook_arm();                                       /* and come back as a new defer, after the other work */
 }
 
 /* ---- ops ------------------------------------------------------------------------------------------ */
