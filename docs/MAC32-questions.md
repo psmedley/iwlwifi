@@ -1,3 +1,5 @@
+> **Answered** by the authors in MAC32-answers.pdf (draft 0.6, OS2TCPIP 1.0.0.17); the answers are summarised at the end of docs/MAC32.md. Kept for the record.
+
 # Questions for the MAC32 authors (from the iwlwifi port, draft 0.5 / interface 1.1)
 
 Context: `iwlwifi` is a Wi-Fi driver (Intel 3945 to AX210) with a large chip core. The `mac32` branch builds it against draft 0.5

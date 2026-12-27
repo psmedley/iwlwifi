@@ -1,9 +1,11 @@
 @echo off
 rem STARTUP.CMD lines for the MAC32 build of the iwlwifi OS/2 driver (branch mac32).
-rem Normally NOT needed: this build loads the firmware at boot from C:\IBMCOM\MACS\IWLWIFI\ (through the IWLHLP$ helper
-rem of the template). Use these lines only with /NOFW, or if the file is elsewhere. For a 6200:
+rem Normally NOT needed: with a PROTMAN that has the firmware files of MAC32 1.2 (OS2TCPIP 1.0.0.18, or the test PROTMAN)
+rem the driver gets its firmware at boot from C:\IBMCOM\MACS\IWLWIFI\ (the template reads it, PROTMAN keeps it).
+rem With OS2TCPIP 1.0.0.17 as released, or with BOOTFW = 0 in PROTOCOL.INI, copy the file once the system is up.
+rem For a 6200:
 copy /b C:\IBMCOM\MACS\IWLWIFI\iwlwifi-6000-4.ucode \DEV\WRND32$ > nul
 rem To retry a failed start:      echo up > \DEV\WRND32$
 rem The state at any time:        copy \DEV\WRND32$ con
-rem The adapter's own MAC address is known only after the firmware runs: run IWLMAC.CMD once and reboot (it writes
-rem NETADDRESS into PROTOCOL.INI), so that the stack sees the right address when it binds.
+rem Without boot firmware the adapter's own MAC address is known only after the firmware runs: run IWLMAC.CMD once and
+rem reboot (it writes NETADDRESS into PROTOCOL.INI), so that the stack sees the right address when it binds.

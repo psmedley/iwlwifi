@@ -29,9 +29,12 @@ static const struct mac32_ops g_ops = {
    m32_open, m32_close, NULL, m32_transmit, NULL, NULL, m32_poll
 };
 
+static int MAC32_CALL m32_fw_name(struct mac32 *m, unsigned i, char *name, unsigned len);
+
 /* The module name is the DriverName of the [IWLWIFI_NIF] section of PROTOCOL.INI (and the GenMAC device). */
 struct mac32 MAC32_CALL mac32_card = {
-   sizeof(struct mac32), MAC32_VERSION, "WRND32$", &g_ops
+   sizeof(struct mac32), MAC32_VERSION, "WRND32$", &g_ops,
+   .fw_name = m32_fw_name
 };
 
 #define M    (&mac32_card)
@@ -61,6 +64,7 @@ static volatile UCHAR *g_bar0_va;
 ULONG                  g_pci_loc;
 static ULONG           g_irq_t;
 static USHORT          g_opened, g_dfr, g_redo, g_linkpend, g_link_up, g_link_known, g_txwait;
+#define M32_RXMAX  256
 static USHORT          g_rxpend, g_in_deliver;
 static UCHAR          *g_rx_last;
 static unsigned        g_defid;
@@ -376,8 +380,8 @@ void ndis_rx_put(void *h, USHORT len)
          s->rx_mcast++;
    }
    SVC->rx_put(M, h, len);
-   if (++g_rxpend >= 16)
-      m32_rx_flush();                                   /* batches of 16 (mac32.h Notes) */
+   if (++g_rxpend >= M32_RXMAX)
+      m32_rx_flush();                                   /* the end of the pass flushes: this is only the 256-frame limit (the stack queues 512) */
 }
 
 void ndis_rx_free(void *h)
@@ -721,90 +725,100 @@ static void parse_args(const char *p)
       }
 }
 
-/* ---- boot-time firmware: the helper device of mac32hdr.asm (MAC32_FWFEED) -------------------------- */
-/* Called while the template's INIT runs (after the registration, ring 0 through the helper's IOCtls): INIT reads the
- * files at ring 3 and sends them here in 4 KB pieces. The block is the template's, 16-bit data; layout = fwctl there. */
-#define FW_PATH_SZ  80
-#define FW_BUFSZ    4096
-struct fwctl {
-   USHORT kind, len, rc, pad;
-   char   args[128];
-   char   path[FW_PATH_SZ], path_c[FW_PATH_SZ];
-   char   alt[FW_PATH_SZ], alt_c[FW_PATH_SZ];
-   char   pnvm[FW_PATH_SZ], pnvm_c[FW_PATH_SZ];
-   UCHAR  buf[FW_BUFSZ];
-};
+/* ---- firmware files (interface 1.2) ---------------------------------------------------------------- */
+/* The template reads the files fw_name names, at INIT, and PROTMAN keeps them; mac32_init takes them with file_get (flat memory,
+ * not contiguous: copied into the firmware blob blocks) and gives them back. Names are relative to the folder of IWLWIFI.OS2, so
+ * IWLWIFI\x.ucode is \IBMCOM\MACS\IWLWIFI\x.ucode as ever. PROTOCOL.INI BOOTFW = 0 asks for no file. */
+#define FW_DIR  "IWLWIFI\\"
 
-static void fill_fw_path(char *dst, char *dst_c, const char *fname)
+static USHORT g_fw_probed, g_fw_off;
+
+static void fw_full(char *dst, unsigned len, const char *f)
 {
-   static const char dir[] = "\\IBMCOM\\MACS\\IWLWIFI\\";
-   USHORT i = 0, j = 0;
+   unsigned i = 0, j = 0;
 
-   dst[0] = 0;
-   dst_c[0] = 0;
-   if (!fname || !fname[0])
-      return;
-   while (dir[j] && i < FW_PATH_SZ - 1)
-      dst[i++] = dir[j++];
-   j = 0;
-   while (fname[j] && i < FW_PATH_SZ - 1)
-      dst[i++] = fname[j++];
+   while (FW_DIR[i] && i + 1 < len) { dst[i] = FW_DIR[i]; i++; }
+   while (f && f[j] && i + 1 < len) dst[i++] = f[j++];
    dst[i] = 0;
-   i = 0;
-   dst_c[i++] = 'C';
-   dst_c[i++] = ':';
-   j = 0;
-   while (dst[j] && i < FW_PATH_SZ - 1)
-      dst_c[i++] = dst[j++];
-   dst_c[i] = 0;
 }
 
-/* fwinfo: which files to read. Nothing in the paths = nothing to load (/NOFW, or no adapter found). */
-int MAC32_CALL mac32_fwinfo(struct mac32 *m, void *ctl)
+/* The files, in the order they are named: the firmware, its PNVM file if the card has one, and the older firmware that
+ * is named only when the first one did not come (file i is read before name i + 1 is asked for). */
+static int MAC32_CALL m32_fw_name(struct mac32 *m, unsigned i, char *name, unsigned len)
 {
-   struct fwctl *c = (struct fwctl *)ctl;
+   const char *list[3];
+   char        full[96];
+   unsigned    n = 0;
+   int         alt_at = -1;
+   const char *p;
 
    (void)m;
-   c->rc = 0;
-   c->path[0] = c->alt[0] = c->pnvm[0] = 0;
-   parse_args(c->args);
-   if (!g_opt_f)
-      return 0;
-   if (pci_find())
-      return 0;
-   fill_fw_path(c->path, c->path_c, hw_fw_name());
-   fill_fw_path(c->alt, c->alt_c, hw_fw_alt_name());
-   fill_fw_path(c->pnvm, c->pnvm_c, hw_pnvm_name());
+   if (!g_fw_probed) {
+      char v[8];
+
+      g_fw_probed = 1;
+      v[0] = 0;
+      if (SVC->ini_get(M, "BOOTFW", v, sizeof(v)) >= 0 && v[0] == '0')
+         g_fw_off = 1;
+      else if (pci_find())
+         g_fw_off = 1;                                  /* no adapter: no files; mac32_init says so */
+   }
+   if (g_fw_off)
+      return -1;
+   if ((p = hw_fw_name()) != NULL && p[0])      list[n++] = p;
+   if ((p = hw_pnvm_name()) != NULL && p[0])    list[n++] = p;
+   if ((p = hw_fw_alt_name()) != NULL && p[0]) { alt_at = (int)n; list[n++] = p; }
+   if (i >= n)
+      return -1;
+   if ((int)i == alt_at) {
+      fw_full(full, sizeof(full), list[0]);
+      if (SVC->file_get(M, full, NULL) != NULL)
+         return -1;                                     /* the first one came: no older one */
+   }
+   fw_full(name, len, list[i]);
    return 0;
 }
 
-/* fwfeed: len 0xFFFF = a file begins, 1..4096 = bytes in buf, 0 = end of file. rc 0 = ok. */
-int MAC32_CALL mac32_fwfeed(struct mac32 *m, void *ctl)
+/* One file into a blob (64 KB blocks) and back to PROTMAN. */
+static int fw_take(BLOB *b, const char *f)
 {
-   struct fwctl *c = (struct fwctl *)ctl;
-   BLOB *b = (c->kind == 2) ? &g_pnvmblob : &g_fwblob;
-   int rc;
+   char           full[96];
+   uint32_t       n = 0, off = 0;
+   const UCHAR   *d;
 
-   (void)m;
-   c->rc = 0;
-   if (c->len == 0xFFFFU) {
-      blob_reset(b);
+   fw_full(full, sizeof(full), f);
+   d = (const UCHAR *)SVC->file_get(M, full, &n);
+   if (!d || !n)
       return 0;
+   blob_reset(b);
+   while (off < n) {
+      uint32_t c = n - off > 32768UL ? 32768UL : n - off;
+
+      if (blob_write_flat(b, d + off, (USHORT)c)) {
+         blob_reset(b);
+         SVC->file_free(M, full);
+         return 0;
+      }
+      off += c;
    }
-   if (c->len == 0) {
-      if (b->len > 0)
-         b->done = 1;
-      else
-         c->rc = 2;
-      return 0;
+   b->done = 1;
+   SVC->file_free(M, full);
+   return 1;
+}
+
+static void fw_boot_load(void)
+{
+   const char *p;
+
+   if (!g_opt_f || g_fw_off || !MAC32_HAS(M, file_get) || g_fwblob.done)
+      return;
+   if ((p = hw_fw_name()) != NULL && p[0] && !fw_take(&g_fwblob, p)) {
+      p = hw_fw_alt_name();
+      if (p && p[0])
+         fw_take(&g_fwblob, p);
    }
-   if (c->len > FW_BUFSZ) {
-      c->rc = 3;
-      return 0;
-   }
-   rc = blob_write_flat(b, c->buf, c->len);
-   c->rc = rc ? (USHORT)(-rc) : 0;
-   return 0;
+   if ((p = hw_pnvm_name()) != NULL && p[0])
+      fw_take(&g_pnvmblob, p);
 }
 
 /* ---- INITCOMPLETE (template -> mac32_init) -------------------------------------------------------- */
@@ -820,18 +834,24 @@ int MAC32_CALL mac32_init(struct mac32 *m, const char *args)
       SVC->log(M, "IWLWIFI: could not be loaded: no memory for DMA buffers");
       return 1;
    }
+   if (dma_nchunks() < dma_want())
+      SVC->log(M, "IWLWIFI: only %u of %u DMA blocks of 64 KB were available", (unsigned)dma_nchunks(), (unsigned)dma_want());
    if (pci_find()) {
       SVC->log(M, "IWLWIFI: could not be loaded: no supported Intel wireless adapter found (%s)", hw_name());
+      mem_free_all();                                   /* unregister does not give dma_alloc memory back */
       return 1;
    }
    if (!g_bar0) {
       SVC->log(M, "IWLWIFI: could not be loaded: the adapter's registers are above 4 GB (BAR0)");
+      mem_free_all();
       return 1;
    }
    if (hook_init()) {
       SVC->log(M, "IWLWIFI: could not be loaded: no defer (context hook)");
+      mem_free_all();
       return 1;
    }
+   fw_boot_load();
    if (g_opt_f >= 2 && !g_hw_ready && !g_hw_failed &&
        g_fwblob.done && (!hw_pnvm_name() || g_pnvmblob.done)) {
       nic_lock();

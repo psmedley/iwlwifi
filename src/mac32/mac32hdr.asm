@@ -19,13 +19,6 @@
 ;           - Every other request: mac32_strategy(&mac32_card, rp) with a
 ;             flat rp; its result is the packet's status. Until
 ;             mac32_init has returned 0 the template answers 810Ch itself.
-; Option  : MAC32_FWFEED (mac32cfg.inc), an addition of the iwlwifi MAC (0BSD like the rest): a helper device
-;           (MAC32_HLPNAME) in front of the MAC's own, so that INIT can feed firmware files to the 32-bit code.
-;           A device that has finished its INIT can be opened and sent IOCtls at ring 0; the MAC's own device is
-;           still in INIT then. INIT opens the helper, asks mac32_fwinfo( m, ctl ) for the file names, reads each
-;           file in 4 KB pieces and sends them one by one to mac32_fwfeed( m, ctl ). Best effort: any failure just
-;           leaves the firmware to be copied to the device later. mac32_fwinfo / mac32_fwfeed are not called when
-;           MAC32_FWFEED is not defined.
 ; Option  : MAC32_EXT (mac32cfg.inc), another addition of the iwlwifi MAC (0BSD): Resource Manager registration, which MAC32
 ;           does not offer: an IDC call into a 16-bit driver (RESMGR$),
 ;           so INITCOMPLETE makes it here, driven by the 32-bit code: mac32_extpre( m, ext ) finds the two drivers and
@@ -42,6 +35,12 @@
 ;             requests still go to mac32_strategy, so that the MAC can say
 ;             why through its own device (m->svc is set, but only log and
 ;             ini_get may be used). SHUTDOWN then comes too.
+;             MAC32_FIRMWARE (equ 1): after the registration INIT reads the
+;             files that the MAC's fw_name names and gives them to MAC32$
+;             (mac32.h, Firmware files). No error there makes INIT fail.
+;             The link then needs two more imports: DOSREAD DOSCALLS.137,
+;             DOSCHGFILEPTR DOSCALLS.58. Its code and its 16 KB buffer are
+;             given back after INIT.
 ;           - The link needs: format os2 lx physdevice, option mixed1632,
 ;             and the imports KEE_40 KEE.40, KEE_41 KEE.41, DOSOPEN
 ;             DOSCALLS.70, DOSCLOSE DOSCALLS.59, DOSWRITE DOSCALLS.138,
@@ -60,8 +59,8 @@
 ;
 ;   This file is part of the os2tcpip project, a rebuild of the OS/2
 ;   MPTN components with Open Watcom v2 (>29 Nov2026 snapshot),
-;   JWasm and JWlink. MAC32 is the project's own interface (plans 55,
-;   56); this file and mac32.h are 0BSD so that a MAC under any licence
+;   JWasm and JWlink. MAC32 is the project's own interface;
+;   this file and mac32.h are 0BSD so that a MAC under any licence
 ;   can use them.
 ;
 ; ========================================================================
@@ -74,32 +73,36 @@
 ;
 ; Change log:
 ;
-;   2026-12-21  MG  Initial version (plan 56 step 1). Ernie's review of
-;                   !917: INIT reloads the packet pointer after the DOS
+;   2026-12-21  MG  Initial version. Corrected in
+;                   review: INIT reloads the packet pointer after the DOS
 ;                   calls; 810Ch without a card; the name's length is
 ;                   checked.
 ;   2026-12-21  MG  cardflat is a flat offset (dd offset FLAT:...): without
 ;                   "offset" JWasm made it a 16:16 alias pointer (LX fixup
 ;                   type 13h), and PROTMAN's MAC32$ trapped (000E, CR2
-;                   2AD000B8) reading the card (plan 56 step 2a test).
+;                   2AD000B8) reading the card.
 ;   2026-12-24  MG  MAC32_BANNER (optional): a line on the screen at INIT
 ;                   (a tester missed VTNET32's). The card's address and
 ;                   IRQ are known only at INITCOMPLETE, too late for one.
-;   2026-12-25  MG  MAC32_FAILCALLS (optional; Paul Smedley's review).
+;   2026-12-25  MG  MAC32_FAILCALLS (optional).
+;   2026-12-25  MG  MAC32_FAILCALLS equ 0 is off, too.
+;   2026-12-26  MG  MAC32_FIRMWARE (optional).
 ;**************************************************************************
 
         .386p
 
         INCLUDE mac32cfg.inc
+IFNDEF MAC32_FAILCALLS
+MAC32_FAILCALLS equ     0
+ENDIF
+IFNDEF MAC32_FIRMWARE
+MAC32_FIRMWARE  equ     0
+ENDIF
 mac32_nlen SIZESTR MAC32_DEVNAME
 IF mac32_nlen NE 10                     ; 8 characters and the quotes
         .ERR    <MAC32_DEVNAME must be 8 characters: pad it with blanks>
 ENDIF
 
-IFDEF MAC32_FWFEED
-HLP_IOC_CAT     equ     80h             ; the helper's IOCtls: 1 = file names, 2 = a piece of a file
-FW_BUFSZ        equ     4096
-ENDIF
 IFDEF MAC32_EXT
 SC_N            equ     6               ; script entries
 SC_SZ           equ     28              ; fn dw, nbytes dw, rc dd, args 20 bytes
@@ -107,6 +110,13 @@ EXT_BLK         equ     188             ; offset of the 384 byte RM block in ext
 ENDIF
 MAC32_IOC_CAT   equ     81h             ; mac32.h
 MAC32_IOC_REGISTER equ  70h
+MAC32_IOC_FWNAME equ    72h             ; the template's own from here on
+MAC32_IOC_FWBEGIN equ   73h
+MAC32_IOC_FWDATA equ    74h
+MAC32_IOC_FWEND equ     75h
+FW_NAMELEN      equ     128             ; MAC32_FW_NAMELEN
+FW_PATHLEN      equ     260             ; the longest path, with its NUL
+FW_PIECE        equ     16384           ; one read
 SVC_UNREGISTER  equ     48              ; offsetof( struct mac32_svc, unregister )
 CARD_SVC        equ     52              ; offsetof( struct mac32, svc )
 
@@ -133,27 +143,15 @@ CODE32  ENDS
         ; FAR16: as plain FAR, outside the segments, JWasm makes the calls
         ; 16:32 (66h 9Ah) and DOSCALLS' 16-bit RETF leaves 2 bytes behind
         EXTRN   DOSOPEN:FAR16, DOSCLOSE:FAR16, DOSWRITE:FAR16, DOSDEVIOCTL:FAR16
-IFDEF MAC32_FWFEED
-        EXTRN   DOSREAD:FAR16
+IF MAC32_FIRMWARE
+        EXTRN   DOSREAD:FAR16, DOSCHGFILEPTR:FAR16
 ENDIF
         EXTRN   DosFlatDS:ABS
         EXTRN   _mac32_card:BYTE
         PUBLIC  _end_of_code, _end_of_data
 
 _DATA   SEGMENT
-IFDEF MAC32_FWFEED
-devhdr  dw      offset DGROUP:devhdr2   ; the helper's header, first in the chain
-        dw      seg devhdr2
-        dw      89C0h
-        dw      offset help_entry
-        dw      0
-        db      MAC32_HLPNAME
-        dw      4 dup (0)
-        dd      10h
-devhdr2 dd      -1                      ; the MAC's header: the last
-ELSE
 devhdr  dd      -1                      ; the only header
-ENDIF
         dw      89C0h                   ; char device, open/close, level 3,
                                         ; generic IOCtl
         dw      offset strategy_entry
@@ -163,7 +161,7 @@ ENDIF
         dd      10h                     ; capabilities: InitComplete
 devhlp  dd      0
 rpsave  dd      0                       ; INIT's packet: the DOS calls may
-                                        ; change ES and BX (Ernie, !917)
+                                        ; change ES and BX
 initok  db      0                       ; 1 once mac32_init returned 0 (or
                                         ; failed, with MAC32_FAILCALLS)
 cardflat dd     offset FLAT:_mac32_card ; the IOCtl's parameter (flat; without
@@ -195,254 +193,30 @@ IFDEF MAC32_BANNER
 m_banner db     MAC32_BANNER, 13, 10
 m_banner_len equ $ - m_banner
 ENDIF
-IFDEF MAC32_FWFEED
-dhelp   db      '\DEV\', MAC32_HLPNAME, 0
-hhelp   dw      0
-nread   dw      0
-openrc  dw      0
-; The helper's control block (struct mac32_fwctl in mac32.h): the 32-bit side reads and writes it by its flat address.
-fwctl   LABEL   BYTE
-fc_kind dw      0                       ; 1 = firmware, 2 = PNVM
-fc_len  dw      0                       ; 0FFFFh = begin, 1..4096 = bytes in fc_buf, 0 = end of file
-fc_rc   dw      0                       ; the 32-bit side's result: 0 = ok
-fc_pad  dw      0
-argsbuf db      128 dup (0)             ; the DEVICE= arguments (the 32-bit side reads /NOFW and the like)
-fc_path   db    80 dup (0)              ; mac32_fwinfo: firmware file, then with C: in front
-fc_path_c db    80 dup (0)
-fc_alt    db    80 dup (0)              ; the alternative file name
-fc_alt_c  db    80 dup (0)
-fc_pnvm   db    80 dup (0)              ; PNVM file
-fc_pnvm_c db    80 dup (0)
-fc_buf  db      FW_BUFSZ dup (0)
-ELSE
 argsbuf db      128 dup (0)             ; the DEVICE= arguments
-ENDIF
 _DATA   ENDS
 
 _BSS    SEGMENT
 _end_of_data LABEL BYTE
+IF MAC32_FIRMWARE                       ; only during INIT
+fw_card dd      ?                       ; struct pm32_fwparm: the card
+fw_idx  dw      ?                       ;  the file
+fw_len  dw      ?                       ;  bytes, or an error
+fw_val  dd      ?                       ;  size, or offset
+fw_hdev dw      ?                       ; MAC32$
+fw_hfile dw     ?                       ; the file
+fw_size dd      ?
+fw_n    dw      ?                       ; bytes read
+fw_dlen dw      ?                       ; the folder's length in fw_path
+fw_name db      FW_NAMELEN dup (?)
+fw_path db      FW_PATHLEN + FW_NAMELEN dup (?)
+fw_buf  db      FW_PIECE dup (?)
+ENDIF
 _BSS    ENDS
 
 MAINSEG SEGMENT
         ASSUME  CS:MAINSEG, DS:DGROUP
 
-IFDEF MAC32_FWFEED
-;**************************************************************************
-; Function: help_entry
-; Purpose : The helper device's strategy routine: INIT (the same ends as
-;           the MAC's own), and the two IOCtls of MAC32_FWFEED, which run at
-;           ring 0 and call the 32-bit side with the flat address of fwctl.
-;**************************************************************************
-help_entry PROC FAR
-        pushad
-        push    ds
-        push    es
-        mov     al, es:[bx+2]
-        cmp     al, CMD_INIT
-        je      he_init
-        cmp     al, 10h                 ; generic IOCtl
-        je      he_ioctl
-he_done:
-        mov     word ptr es:[bx+3], ST_DONE
-        jmp     he_out
-he_init:
-        mov     eax, es:[bx+14]         ; the DevHlp entry
-        mov     devhlp, eax
-        mov     word ptr es:[bx+14], offset _end_of_code
-        mov     word ptr es:[bx+16], offset DGROUP:_end_of_data
-        jmp     he_done
-he_ioctl:
-        cmp     byte ptr es:[bx+13], HLP_IOC_CAT
-        jne     he_gen
-        mov     cl, es:[bx+14]          ; function 1 -> fn 3, function 2 -> fn 4
-        cmp     cl, 1
-        je      he_f1
-        cmp     cl, 2
-        jne     he_gen
-        mov     di, 4
-        jmp     he_call
-he_f1:  mov     di, 3
-he_call:
-        mov     ax, ds                  ; flat address of fwctl
-        xor     esi, esi
-        mov     si, offset fwctl
-        mov     dl, 5Bh                 ; DevHlp VirtToLin
-        push    es
-        push    bx
-        push    di
-        call    dword ptr [devhlp]
-        pop     di
-        pop     bx
-        pop     es
-        jc      he_gen
-        push    eax
-        push    di
-        call    call32
-        add     sp, 6
-        jmp     he_done
-he_gen: mov     word ptr es:[bx+3], ST_GENFAIL
-he_out: pop     es
-        pop     ds
-        popad
-        ret
-help_entry ENDP
-
-;**************************************************************************
-; Function: feed
-; Purpose : One piece (fc_kind, fc_len, fc_buf) to the helper: IOCtl 2.
-;**************************************************************************
-feed    PROC NEAR
-        push    word ptr 0              ; DosDevIOCtl( NULL, NULL, 2, 80h, hhelp )
-        push    word ptr 0
-        push    word ptr 0
-        push    word ptr 0
-        push    word ptr 2
-        push    word ptr HLP_IOC_CAT
-        push    hhelp
-        call    DOSDEVIOCTL
-        ret
-feed    ENDP
-
-;**************************************************************************
-; Function: open_try
-; Purpose : DosOpen( DS:SI ) read only into hfile.
-; Returns : AX - the return code, 0 = opened.
-;**************************************************************************
-open_try PROC NEAR
-        push    ds
-        push    si
-        push    ds
-        push    offset hfile
-        push    ds
-        push    offset action
-        push    word ptr 0
-        push    word ptr 0
-        push    word ptr 0
-        push    word ptr 1              ; open if it exists
-        push    word ptr 40h            ; deny none, read
-        push    word ptr 0
-        push    word ptr 0
-        call    DOSOPEN
-        ret
-open_try ENDP
-
-;**************************************************************************
-; Function: load_file
-; Purpose : A file, in pieces, to the helper. SI = its path, DI = the same
-;           with C: in front, BX = fc_kind.
-; Returns : AX - 0 when the file was opened, else DosOpen's code.
-;**************************************************************************
-load_file PROC NEAR
-        mov     fc_kind, bx
-        mov     fc_rc, 0
-        call    open_try
-        or      ax, ax
-        jz      lf_opened
-        mov     openrc, ax
-        cmp     byte ptr [di], 0
-        je      lf_fail
-        mov     si, di
-        call    open_try
-        or      ax, ax
-        jz      lf_opened
-lf_fail:
-        mov     ax, openrc
-        ret
-lf_opened:
-        mov     fc_len, 0FFFFh          ; begin
-        call    feed
-        cmp     fc_rc, 0
-        jne     lf_close
-lf_loop:
-        push    hfile                   ; DosRead( hfile, fc_buf, 4096, &nread )
-        push    ds
-        push    offset fc_buf
-        push    word ptr FW_BUFSZ
-        push    ds
-        push    offset nread
-        call    DOSREAD
-        or      ax, ax
-        jnz     lf_close
-        mov     ax, nread
-        or      ax, ax
-        jz      lf_eof
-        mov     fc_len, ax
-        call    feed
-        cmp     fc_rc, 0
-        jne     lf_close
-        jmp     lf_loop
-lf_eof:
-        mov     fc_len, 0               ; end of file
-        call    feed
-lf_close:
-        push    hfile
-        call    DOSCLOSE
-        xor     ax, ax
-        ret
-load_file ENDP
-
-;**************************************************************************
-; Function: fwload
-; Purpose : INIT, after the registration: the helper, the file names, the
-;           firmware and the PNVM file. Best effort, no messages.
-;**************************************************************************
-fwload  PROC NEAR
-        push    ds
-        push    offset dhelp
-        push    ds
-        push    offset hhelp
-        push    ds
-        push    offset action
-        push    word ptr 0
-        push    word ptr 0
-        push    word ptr 0
-        push    word ptr 1
-        push    word ptr 40h
-        push    word ptr 0
-        push    word ptr 0
-        call    DOSOPEN
-        or      ax, ax
-        jnz     fl_ret
-        mov     fc_rc, 0
-        push    word ptr 0              ; DosDevIOCtl( NULL, NULL, 1, 80h, hhelp ): the file names
-        push    word ptr 0
-        push    word ptr 0
-        push    word ptr 0
-        push    word ptr 1
-        push    word ptr HLP_IOC_CAT
-        push    hhelp
-        call    DOSDEVIOCTL
-        or      ax, ax
-        jnz     fl_close
-        cmp     fc_rc, 0
-        jne     fl_close
-        cmp     byte ptr fc_path, 0
-        je      fl_close
-        mov     bx, 1
-        mov     si, offset fc_path
-        mov     di, offset fc_path_c
-        call    load_file
-        or      ax, ax
-        jz      fl_pnvm
-        cmp     byte ptr fc_alt, 0
-        je      fl_pnvm
-        mov     bx, 1
-        mov     si, offset fc_alt
-        mov     di, offset fc_alt_c
-        call    load_file
-fl_pnvm:
-        cmp     byte ptr fc_pnvm, 0
-        je      fl_close
-        mov     bx, 2
-        mov     si, offset fc_pnvm
-        mov     di, offset fc_pnvm_c
-        call    load_file
-fl_close:
-        push    hhelp
-        call    DOSCLOSE
-fl_ret: ret
-fwload  ENDP
-ENDIF
 
 IFDEF MAC32_EXT
 ;**************************************************************************
@@ -606,7 +380,7 @@ ENDIF
         push    word ptr 1              ; mac32_init
         call    call32
         add     sp, 6
-IFNDEF MAC32_FAILCALLS
+IF MAC32_FAILCALLS EQ 0
         or      eax, eax
         jnz     st_ic1
 ENDIF
@@ -666,6 +440,9 @@ init    PROC NEAR
         mov     word ptr rpsave+2, es
         mov     eax, es:[bx+14]         ; the DevHlp entry
         mov     devhlp, eax
+IF MAC32_FIRMWARE
+        call    fw_folder
+ENDIF
         push    es
         push    bx
         mov     si, es:[bx+18]          ; the DEVICE= line
@@ -738,6 +515,13 @@ in_open:
         push    word ptr MAC32_IOC_CAT
         push    hfile
         call    DOSDEVIOCTL
+IF MAC32_FIRMWARE
+        or      ax, ax
+        jnz     in_nofw                 ; refused: no files
+        call    fw_load
+        xor     ax, ax                  ; whatever came of them
+in_nofw:
+ENDIF
         push    ax
         push    hfile
         call    DOSCLOSE
@@ -766,9 +550,6 @@ IFDEF MAC32_BANNER
         mov     si, offset m_banner
         mov     cx, m_banner_len
         call    say
-ENDIF
-IFDEF MAC32_FWFEED
-        call    fwload
 ENDIF
         les     bx, rpsave
         mov     word ptr es:[bx+14], offset _end_of_code
@@ -814,15 +595,201 @@ say     PROC NEAR
 say     ENDP
 
 _end_of_code LABEL BYTE
+IF MAC32_FIRMWARE                       ; only during INIT
+
+;**************************************************************************
+; Function: fw_folder
+; Purpose : The folder of the driver's own file, from the DEVICE= line,
+;           into fw_path, with its last \ (or : without a folder).
+; Parameters: ES:BX - INIT's packet. All registers but AX kept.
+;**************************************************************************
+fw_folder PROC NEAR
+        push    es
+        push    bx
+        push    si
+        push    di
+        push    cx
+        mov     fw_dlen, 0
+        mov     si, es:[bx+18]
+        mov     ax, es:[bx+20]
+        or      ax, ax
+        jz      ff_out
+        mov     es, ax
+        mov     di, offset fw_path
+        mov     cx, FW_PATHLEN - 1
+ff_next:
+        mov     al, es:[si]
+        cmp     al, ' '                 ; the end: NUL, blank, tab
+        jbe     ff_out
+        mov     [di], al
+        inc     si
+        inc     di
+        cmp     al, '\'
+        je      ff_mark
+        cmp     al, '/'
+        je      ff_mark
+        cmp     al, ':'
+        jne     ff_loop
+ff_mark:
+        mov     ax, di
+        sub     ax, offset fw_path
+        mov     fw_dlen, ax
+ff_loop:
+        loop    ff_next
+ff_out: pop     cx
+        pop     di
+        pop     si
+        pop     bx
+        pop     es
+        ret
+fw_folder ENDP
+
+;**************************************************************************
+; Function: fw_ioctl
+; Purpose : One IOCtl of MAC32$ with the parameter fw_card.
+; Parameters: CX - the function; SI - the data's offset, 0: none.
+; Returns : AX - 0 or the error, flags set.
+;**************************************************************************
+fw_ioctl PROC NEAR
+        xor     ax, ax
+        or      si, si
+        jz      fi_nodat
+        mov     ax, ds
+fi_nodat:
+        push    ax                      ; DosDevIOCtl( data, &fw_card,
+        push    si                      ;   function, 81h, h )
+        push    ds
+        push    offset fw_card
+        push    cx
+        push    word ptr MAC32_IOC_CAT
+        push    fw_hdev
+        call    DOSDEVIOCTL
+        or      ax, ax
+        ret
+fw_ioctl ENDP
+
+;**************************************************************************
+; Function: fw_seek
+; Purpose : DosChgFilePtr( fw_hfile, 0, CX, &fw_size ).
+; Parameters: CX - 0 from the start, 2 from the end.
+; Returns : AX - 0 or the error, flags set.
+;**************************************************************************
+fw_seek PROC NEAR
+        push    fw_hfile
+        push    word ptr 0
+        push    word ptr 0
+        push    cx
+        push    ds
+        push    offset fw_size
+        call    DOSCHGFILEPTR
+        or      ax, ax
+        ret
+fw_seek ENDP
+
+;**************************************************************************
+; Function: fw_load
+; Purpose : Asks MAC32$ for the MAC's file names, one after the other, reads
+;           each file and hands it over. MAC32$ writes the log.
+; Notes   : A PROTMAN before MAC32 1.2 refuses the first call: no files.
+;**************************************************************************
+fw_load PROC NEAR
+        mov     eax, cardflat
+        mov     fw_card, eax
+        mov     ax, hfile
+        mov     fw_hdev, ax
+        mov     fw_idx, 0
+fl_next:
+        mov     fw_len, 0
+        mov     fw_val, 0
+        mov     cx, MAC32_IOC_FWNAME
+        mov     si, offset fw_name
+        call    fw_ioctl
+        jnz     fl_done                 ; no more
+        cmp     fw_name, 0
+        je      fl_skip
+        mov     di, offset fw_path      ; folder + name
+        add     di, fw_dlen
+        mov     si, offset fw_name
+        mov     cx, FW_NAMELEN
+fl_copy:
+        mov     al, [si]
+        mov     [di], al
+        inc     si
+        inc     di
+        loop    fl_copy
+
+        push    ds                      ; DosOpen( path, &h, &action, 0,
+        push    offset fw_path          ;   0, 1, 20A0h, 0 )
+        push    ds
+        push    offset fw_hfile
+        push    ds
+        push    offset action
+        push    word ptr 0
+        push    word ptr 0
+        push    word ptr 0
+        push    word ptr 1              ; open if it exists
+        push    word ptr 20A0h          ; read, deny write, not inherited,
+        push    word ptr 0              ;  errors to us, no pop-up
+        push    word ptr 0
+        call    DOSOPEN
+        or      ax, ax
+        jnz     fl_end                  ; AX the error
+        mov     cx, 2                   ; its size
+        call    fw_seek
+        jnz     fl_close
+        mov     eax, fw_size
+        mov     fw_val, eax
+        xor     cx, cx
+        call    fw_seek
+        jnz     fl_close
+        mov     cx, MAC32_IOC_FWBEGIN
+        xor     si, si
+        call    fw_ioctl
+        jnz     fl_close                ; refused; the end is refused, too
+        mov     fw_val, 0
+fl_read:
+        push    fw_hfile                ; DosRead( h, buf, n, &n )
+        push    ds
+        push    offset fw_buf
+        push    word ptr FW_PIECE
+        push    ds
+        push    offset fw_n
+        call    DOSREAD
+        or      ax, ax
+        jnz     fl_close
+        mov     ax, fw_n
+        or      ax, ax
+        jz      fl_close                ; the end, AX 0
+        mov     fw_len, ax
+        mov     cx, MAC32_IOC_FWDATA
+        mov     si, offset fw_buf
+        call    fw_ioctl
+        jnz     fl_close
+        movzx   eax, fw_n
+        add     fw_val, eax
+        jmp     fl_read
+fl_close:
+        push    ax
+        push    fw_hfile
+        call    DOSCLOSE
+        pop     ax
+fl_end: mov     fw_len, ax              ; 0 or the error
+        mov     cx, MAC32_IOC_FWEND
+        xor     si, si
+        call    fw_ioctl
+fl_skip:
+        inc     fw_idx
+        jmp     fl_next
+fl_done:
+        ret
+fw_load ENDP
+ENDIF
 MAINSEG ENDS
 
 CODE32  SEGMENT
         ASSUME  CS:CODE32, DS:NOTHING, ES:NOTHING
         EXTRN   KEE_40:NEAR, KEE_41:NEAR
         EXTRN   _mac32_init:NEAR, _mac32_strategy:NEAR
-IFDEF MAC32_FWFEED
-        EXTRN   _mac32_fwinfo:NEAR, _mac32_fwfeed:NEAR
-ENDIF
 IFDEF MAC32_EXT
         EXTRN   _mac32_extpre:NEAR, _mac32_extnext:NEAR
 ENDIF
@@ -846,12 +813,6 @@ c32_in::
         push    edx
         cmp     eax, 1
         je      ci_init
-IFDEF MAC32_FWFEED
-        cmp     eax, 3
-        je      ci_fwinfo
-        cmp     eax, 4
-        je      ci_fwfeed
-ENDIF
 IFDEF MAC32_EXT
         cmp     eax, 5
         je      ci_extpre
@@ -861,16 +822,6 @@ ENDIF
         call    _mac32_strategy
         add     esp, 8
         jmp     ci_back
-IFDEF MAC32_FWFEED
-ci_fwinfo:
-        call    _mac32_fwinfo
-        add     esp, 8
-        jmp     ci_back
-ci_fwfeed:
-        call    _mac32_fwfeed
-        add     esp, 8
-        jmp     ci_back
-ENDIF
 IFDEF MAC32_EXT
 ci_extpre:
         call    _mac32_extpre

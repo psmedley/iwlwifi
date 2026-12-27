@@ -45,6 +45,23 @@ static int vmalloc_flat(ULONG size, ULONG extra_flags, void **out_va, ULONG *out
    return 0;
 }
 
+USHORT dma_want(void)
+{
+   return NCHUNK;
+}
+
+/* Give the chunks back (mac32_init failed: unregister does not free dma_alloc memory). */
+void mem_free_all(void)
+{
+   USHORT i;
+
+   for (i = 0; i < g_nchunk; i++) {
+      SVC->dma_free(&mac32_card, g_cva[i], CHUNK_SZ);
+      g_cva[i] = NULL;
+   }
+   g_nchunk = 0;
+}
+
 /* INIT: reserve contiguous DMA chunks. */
 int mem_init(void)
 {

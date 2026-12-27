@@ -87,6 +87,8 @@ typedef struct {
 #define DPTR(d)         ((d).va)
 
 int    mem_init(void);
+void   mem_free_all(void);
+USHORT dma_want(void);
 int    dma_get(USHORT size, DMA *d);
 int    dma_get_al(USHORT size, USHORT align, DMA *d);
 USHORT dma_free_bytes(void);

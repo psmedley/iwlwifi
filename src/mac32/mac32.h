@@ -18,8 +18,8 @@
  *
  *   This file is part of the os2tcpip project, a rebuild of the OS/2
  *   MPTN components with Open Watcom v2 (>29 Nov2026 snapshot),
- *   JWasm and JWlink. MAC32 is the project's own interface (plans 55,
- *   56); this header and mac32hdr.asm are 0BSD so that a MAC under any
+ *   JWasm and JWlink. MAC32 is the project's own interface;
+ *   this header and mac32hdr.asm are 0BSD so that a MAC under any
  *   licence can use them.
  *
  * ========================================================================
@@ -89,8 +89,8 @@
  *     does the work and lets the card interrupt again, and return.
  *     PROTMAN sends the EOI after the handler; the kernel's EOI runs
  *     with interrupts on, so a card that still interrupts nests one
- *     more interrupt per event on the same ring-0 stack (8 KB; plan 56
- *     step 4: TRAP 0008 when VTNET did its receive work and tx_ready in
+ *     more interrupt per event on the same ring-0 stack (8 KB:
+ *     TRAP 0008 when VTNET did its receive work and tx_ready in
  *     the handler, and also when it did none but kept interrupting).
  *
  *   Two CPUs
@@ -142,6 +142,25 @@
  *     which a counter can live with. Adding is the MAC's: two CPUs that
  *     add to the same counter lose one, so add under the MAC's lock.
  *
+ *   Firmware files (1.2)
+ *   - Files can be read only at INIT, at ring 3, and mac32_init runs at
+ *     ring 0. So the template reads them (MAC32_FIRMWARE equ 1 in
+ *     mac32cfg.inc) and PROTMAN keeps them: the MAC names them in
+ *     m->fw_name and takes them with svc->file_get, in mac32_init or
+ *     later, also after a reset of the card. What it needs no more it
+ *     gives back with svc->file_free.
+ *   - fw_name runs inside the driver's INIT, after the registration, at
+ *     ring 0. It may use pci_find, pci_next, pci_read, ini_get, log and
+ *     file_get, no other service, and must not touch the card.
+ *   - File i is read before name i + 1 is asked for. So a MAC with several
+ *     versions of a file names the newest first, looks with file_get
+ *     whether it came, and names an older one only if not.
+ *   - A name is relative to the folder of the driver's own file in its
+ *     DEVICE= line: "IWLWIFI\\x.ucode". A drive, a leading backslash and
+ *     ".." are refused.
+ *   - A file that is missing, empty, too large or not readable gives a
+ *     line in the log and NULL from file_get. INIT goes on.
+ *
  *   Versions
  *   - version is MAC32_VERSION (major in the high byte). A newer minor
  *     version only appends: to the tables, to struct mac32 before
@@ -151,21 +170,23 @@
  *
  * Change log:
  *
- *   2026-12-21  MG  Initial version (plan 56 step 1), after the draft spec
- *                   55-mac32-for-paul.md. Changes against the draft: the
+ *   2026-12-21  MG  Initial version, after the draft
+ *                   specification. Changes against the draft: the
  *                   template registers before the MAC's init (the MAC
  *                   needs svc to find its card); mac32_init beside
  *                   mac32_strategy; cur_addr; unregister; defer through
  *                   defer_add + defer; every svc call takes m first.
  *   2026-12-21  MG  Notes, Interrupts: short handler, the card masked,
- *                   the work in a defer (plan 56 step 4's TRAP 0008).
- *   2026-12-21  MG  Notes, Two CPUs (plan 56 step 4 review).
+ *                   the work in a defer (TRAP 0008 without).
+ *   2026-12-21  MG  Notes, Two CPUs.
  *   2026-12-22  MG  The stack's calls are for task time; rx_deliver after
- *                   each batch (fable-11 F11-M32-1, F11-VT-1).
+ *                   each batch.
  *   2026-12-24  MG  Notes, Receive: rx_deliver runs the input path itself.
+ *   2026-12-26  MG  Notes: when the addresses are read.
  *   2026-12-25  MG  1.1: pci_next, irq_attach_msi, MAC32_HAS. Notes after
- *                   Paul Smedley's review: the two stacks, late calls,
+ *                   a review: the two stacks, late calls,
  *                   SHUTDOWN, counters, ini_get, dma_alloc, mmio_map.
+ *   2026-12-26  MG  1.2: firmware files: fw_name, file_get, file_free.
  */
 
 #ifndef MAC32_H
@@ -184,7 +205,7 @@
 #define MAC32_CALL
 #endif
 
-#define MAC32_VERSION 0x0101 /* 1.1 */
+#define MAC32_VERSION 0x0102 /* 1.2 */
 
 /* the registration IOCtl on \DEV\MAC32$ (template header, at INIT):
    parameter = the flat address of struct mac32 (4 bytes), no data */
@@ -210,6 +231,13 @@
 
 /* how many defer functions a card can have */
 #define MAC32_MAXDEFER 4
+
+/* firmware files: a name with its NUL, names a card, bytes a file and
+   bytes for all files a card holds at one time */
+#define MAC32_FW_NAMELEN 128
+#define MAC32_FW_FILES 16
+#define MAC32_FW_SIZE 0x400000UL
+#define MAC32_FW_ALL 0x800000UL
 
 /* pci_next: *loc before the first call */
 #define MAC32_PCI_FIRST 0xFFFFFFFFUL
@@ -318,9 +346,20 @@ struct mac32_ops
  *                the card up for it. The vector is the card's alone.
  *                -1: no MSI (the card, the system or its ACPI.PSD has
  *                none): the card is as before, use irq_attach. For the
- *                handler nothing changes: it still masks the card.
+ *                handler nothing changes: it still masks the card. It may
+ *                be entered with interrupts off. Mask the card before
+ *                irq_attach_msi and before irq_detach: in between nobody
+ *                takes its interrupts.
  *                irq_detach undoes it. After it, or when the vector was
  *                refused, the card is back on its interrupt line
+ *
+ *   New in 1.2 (ask MAC32_HAS first)
+ *   file_get     the file that fw_name named so: its data (flat, resident,
+ *                not contiguous in physical memory, starting on a page)
+ *                and its length in *len; NULL: it did not come (the log
+ *                says why). Valid until file_free or unregister. Case does
+ *                not matter in the name. Task time
+ *   file_free    give its memory back; file_get gives NULL from then on
  **************************************************************************/
 struct mac32_svc
 {
@@ -363,6 +402,10 @@ struct mac32_svc
     int(MAC32_CALL *pci_next)(struct mac32 *m, uint32_t *loc, uint32_t *id);
     int(MAC32_CALL *irq_attach_msi)(struct mac32 *m, uint32_t loc,
                                     int(MAC32_CALL *handler)(struct mac32 *m));
+
+    /* 1.2 */
+    const void *(MAC32_CALL *file_get)(struct mac32 *m, const char *name, uint32_t *len);
+    void(MAC32_CALL *file_free)(struct mac32 *m, const char *name);
 };
 
 /**************************************************************************
@@ -390,7 +433,8 @@ struct mac32_stats
  *   size, version  sizeof( struct mac32 ) and MAC32_VERSION (MAC)
  *   name           the module name, as DRIVERNAME in PROTOCOL.INI (MAC)
  *   ops            its calls (MAC)
- *   perm_addr      the card's own address (MAC, at mac32_init)
+ *   perm_addr      the card's own address (MAC, at mac32_init, or as late
+ *                  as in ops->open)
  *   cur_addr       the address in use: perm_addr or NETADDRESS (MAC, at
  *                  mac32_init; set_station_addr changes it)
  *   max_frame      the largest frame without CRC: 1514 (MAC)
@@ -399,6 +443,8 @@ struct mac32_stats
  *   svc            the stack's calls (stack, at registration)
  *   stack          the stack's own; the MAC leaves it alone
  *   priv           the MAC's own
+ *   fw_name        1.2: the name of firmware file i (from 0) into name[len];
+ *                  0, or -1: no more. NULL: no files (MAC). See Notes
  *   reserved       0
  *   stats          the counters
  **************************************************************************/
@@ -416,7 +462,8 @@ struct mac32
     const struct mac32_svc *svc;
     void *stack;
     void *priv;
-    uint32_t reserved[8];
+    int(MAC32_CALL *fw_name)(struct mac32 *m, unsigned i, char *name, unsigned len);
+    uint32_t reserved[7];
     struct mac32_stats stats;
 };
 
@@ -425,13 +472,15 @@ struct mac32
 /* fixed layout: a change fails the compile */
 #define MAC32_ASSERT(name, cond) typedef char mac32_assert_##name[(cond) ? 1 : -1]
 MAC32_ASSERT(ops_size, sizeof(struct mac32_ops) == 28);
-MAC32_ASSERT(svc_size, sizeof(struct mac32_svc) == 108);
+MAC32_ASSERT(svc_size, sizeof(struct mac32_svc) == 116);
+MAC32_ASSERT(svc_12, offsetof(struct mac32_svc, file_get) == 108);
 MAC32_ASSERT(svc_11, offsetof(struct mac32_svc, pci_next) == 100);
 MAC32_ASSERT(svc_pci, offsetof(struct mac32_svc, pci_find) == 52);
 MAC32_ASSERT(stats_size, sizeof(struct mac32_stats) == 128);
 MAC32_ASSERT(card_ops, offsetof(struct mac32, ops) == 24);
 MAC32_ASSERT(card_addr, offsetof(struct mac32, perm_addr) == 28);
 MAC32_ASSERT(card_svc, offsetof(struct mac32, svc) == 52);
+MAC32_ASSERT(card_fw, offsetof(struct mac32, fw_name) == 64);
 MAC32_ASSERT(card_stats, offsetof(struct mac32, stats) == 96);
 MAC32_ASSERT(card_size, sizeof(struct mac32) == 224);
 
