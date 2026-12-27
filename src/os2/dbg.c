@@ -336,6 +336,14 @@ static void build_status(void)
       ps(" nvm80="); ph(hw_chan_vht80(g_jnet->ch), 1); ps(" nvm40="); ph(hw_chan_ht40(g_jnet->ch), 1);
    }
    nl();
+   {
+      extern ULONG g_jt[8];
+      extern USHORT g_jt_ret[6];
+
+      ps("JOINT(ms at the end of each authentication wait, hw_wait result): ");
+      for (i = 0; i < 6; i++) { ph(g_jt[i], 4); ps("/"); ph(g_jt_ret[i], 4); ps(" "); }
+      nl();
+   }
    ps("DATA rx="); ph(g_rx_data, 4); ps(" ndis="); ph(g_rx_ndis, 4); ps(" eapol="); ph(g_rx_eapol, 4);
    ps(" nobuf="); ph(g_rx_nobuf, 4); ps(" drop="); for (i = 0; i < 8; i++) { ph(g_rx_drop[i], 4); ps(i < 7 ? "," : ""); }
    ps(" swdec="); ph(g_rx_swdec, 4); ps("/"); ph(g_rx_swdecfail, 4);

@@ -17,6 +17,8 @@ USHORT g_nnet;
 USHORT g_joined, g_authorized, g_ptk_on, g_open_net;
 UCHAR  g_jbssid[6], g_jssid[32], g_jslen, g_jch;
 USHORT g_jfail;
+ULONG  g_jt[8];                                          /* join timing, ms since the join began: auth tries 1..6 (end of each wait), then the tx_auth return of try 1 */
+USHORT g_jt_ret[6];                                      /* hw_wait's result per try: 0 = flag set, else timeout/error */
 USHORT g_lost_reason = 0xFFFF;
 ULONG  g_lost_ms, g_dlog_ms[8];
 UCHAR  g_dlog_fc[8];
@@ -1425,11 +1427,20 @@ int sta_join(UCHAR FAR *want_bssid, USHORT any)
       tx_probe(n);
       hw_wait(&never, 200);
    }
-   for (att = 1; att <= 6; att++) {                       /* open-system authentication (6 x 150 ms fits inside the 1000 TU time event and outlasts AP band-steering drops) */
-      g_auth_rx = 0;
-      if (tx_auth()) { g_jfail = 10; abort_join(); return -1; }
-      if (!hw_wait(&g_auth_rx, 150))
-         break;
+   {
+      ULONG jt0 = dd_ms();
+
+      for (att = 1; att <= 6; att++) {                    /* open-system authentication (6 x 150 ms fits inside the 1000 TU time event and outlasts AP band-steering drops) */
+         int wr;
+
+         g_auth_rx = 0;
+         if (tx_auth()) { g_jfail = 10; abort_join(); return -1; }
+         wr = hw_wait(&g_auth_rx, 150);
+         g_jt[att - 1] = dd_ms() - jt0;
+         g_jt_ret[att - 1] = (USHORT)wr;
+         if (!wr)
+            break;
+      }
    }
    if (!g_auth_rx)               { g_jfail = 2; abort_join(); return -1; }   /* no reply                            */
    if (g_auth_status != 0)       { g_jfail = 3; abort_join(); return -1; }   /* refused                             */
