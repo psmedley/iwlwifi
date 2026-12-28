@@ -359,6 +359,7 @@ static void build_status(void)
    {
       struct mac32_stats *st = &mac32_card.stats;
 
+      { extern USHORT g_txwait_slow; ps("MAC32 txwait-slow="); ph(g_txwait_slow, 4); nl(); }
       ps("MAC32 rx="); ph((ULONG)st->rx_frames, 8); ps(" rxbytes="); ph((ULONG)st->rx_bytes, 8);
       ps(" nobuf="); ph((ULONG)st->rx_nobuf, 4); ps(" tx="); ph((ULONG)st->tx_frames, 8);
       ps(" txbytes="); ph((ULONG)st->tx_bytes, 8); ps(" txerr="); ph((ULONG)st->tx_err, 4); nl();

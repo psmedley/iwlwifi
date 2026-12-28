@@ -63,6 +63,10 @@ ULONG  g_lat_sum, g_busy_tot, g_busy_win, g_win_t;
 static volatile UCHAR *g_bar0_va;
 ULONG                  g_pci_loc;
 static ULONG           g_irq_t;
+extern USHORT g_tx_ok, g_tx_fail, g_txrlog_n;
+USHORT g_txwait_slow;                                   /* defer passes that found the TX queue still full */
+static USHORT          g_txwait_mark;
+static USHORT txdone_mark(void) { return (USHORT)(g_tx_ok + g_tx_fail + g_txrlog_n); }
 static USHORT          g_opened, g_dfr, g_redo, g_linkpend, g_link_up, g_link_known, g_txwait;
 #define M32_RXMAX  256
 static USHORT          g_rxpend, g_in_deliver;
@@ -443,7 +447,10 @@ static void m32_finish(void)
       g_link_known = 0;
    }
    link_check();
-   if (g_txwait) {
+   if (g_txwait && (USHORT)(txdone_mark() - g_txwait_mark) != 0) {   /* something was sent since the BUSY: there may be room (calling tx_ready at once makes the stack retry, get BUSY and loop) */
+      g_txwait = 0;
+      SVC->tx_ready(M);
+   } else if (g_txwait && (++g_txwait_slow & 63) == 0) {   /* still full: the next TX completion arms the defer; as a safety net ask anyway every 64th pass */
       g_txwait = 0;
       SVC->tx_ready(M);
    }
@@ -579,8 +586,8 @@ static int MAC32_CALL m32_transmit(struct mac32 *m, const void *frame, unsigned 
       return MAC32_OK;
    }
    if (r == -2) {
-      g_txwait = 1;                                     /* tx_ready from the next defer pass */
-      hook_arm();
+      g_txwait = 1;                                     /* tx_ready after the next TX completion */
+      g_txwait_mark = txdone_mark();
       return MAC32_BUSY;
    }
    m32_txerr(s);
