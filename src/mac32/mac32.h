@@ -327,7 +327,9 @@ struct mac32_ops
  *                card.
  *   dma_alloc    size bytes of resident, physically contiguous memory
  *                under 4 GB (flags 0); its physical address in *phys;
- *                NULL: none. It starts on a page (4 KB). It may cross a
+ *                NULL: none, and MAC32$'s log has the size and the
+ *                kernel's return code (PROTMAN of 1.0.0.18; before,
+ *                nothing). It starts on a page (4 KB). It may cross a
  *                64 KB line: a card that cannot stand that asks for twice
  *                the size
  *   dma_free     give it back

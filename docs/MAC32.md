@@ -1,6 +1,6 @@
 # The MAC32 build (branch `mac32`)
 
-A pure 32-bit version of the driver for OS2TCPIP's MAC32 interface (draft 0.6, interface 1.2, `src/mac32/mac32.h`, 0BSD). It replaces the
+A pure 32-bit version of the driver for OS2TCPIP's MAC32 interface (draft 0.7, interface 1.2, `src/mac32/mac32.h`, 0BSD). It replaces the
 NDIS 2 face and all of the driver's own 16-bit code. The chip core (`iwl/`) and the 802.11 station (`wlan/`) are the same as on
 `main`.
 
@@ -35,7 +35,7 @@ supplicant) open the same device as before. The PROTOCOL.INI section is unchange
 
 ## What is missing against `main`
 
-1. **Boot-time firmware needs the test PROTMAN (interface 1.2, planned for OS2TCPIP 1.0.0.18).** The template (`MAC32_FIRMWARE`, from the authors' firmware-test zip) reads the files that `m32_fw_name` names (firmware, PNVM, then an older firmware only if the first did not come) from `\IBMCOM\MACS\IWLWIFI\` at INIT, and PROTMAN keeps them; `mac32_init` takes them with `svc->file_get`, copies them into its firmware blocks and gives them back (`file_free`). `mac32_init` then runs `hw_up()` for `/F2` and `/F3` (default), so the MAC address is known before the stack binds. With a PROTMAN that has no `file_get` (1.0.0.17 as released) no file is asked for and the firmware is copied to `\DEV\WRND32$` after boot as before. `BOOTFW = 0` in PROTOCOL.INI asks for no file. The earlier `IWLHLP$` helper device was dropped: the authors cannot guarantee a second device opened during INIT.
+1. **Boot-time firmware needs the PROTMAN of OS2TCPIP 1.0.0.18 (interface 1.2; the test PROTMAN for 1.0.0.17 has it too).** The template (`MAC32_FIRMWARE`, from the authors' firmware-test zip) reads the files that `m32_fw_name` names (firmware, PNVM, then an older firmware only if the first did not come) from `\IBMCOM\MACS\IWLWIFI\` at INIT, and PROTMAN keeps them; `mac32_init` takes them with `svc->file_get`, copies them into its firmware blocks and gives them back (`file_free`). `mac32_init` then runs `hw_up()` for `/F2` and `/F3` (default), so the MAC address is known before the stack binds. With a PROTMAN that has no `file_get` (1.0.0.17 as released) no file is asked for and the firmware is copied to `\DEV\WRND32$` after boot as before. `BOOTFW = 0` in PROTOCOL.INI asks for no file. The earlier `IWLHLP$` helper device was dropped: the authors cannot guarantee a second device opened during INIT.
 2. **Without boot firmware (`/NOFW`, or a missing file) the adapter's own MAC address is not known at `mac32_init`.** Until
    the firmware runs, `perm_addr` is zero and `cur_addr` is NETADDRESS from PROTOCOL.INI if set. Run `IWLMAC.CMD` once (it writes the adapter's real
    address into PROTOCOL.INI) and reboot. `ndis_set_mac` updates the card structure when the address becomes known, but the
