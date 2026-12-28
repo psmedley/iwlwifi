@@ -15,7 +15,7 @@ export INCLUDE=
 make -C src
 ```
 
-The result is `src/IWLWIFI32.OS2` (a 32-bit OS/2 LX `PHYSDEVICE` module with a minimal 16-bit resident shim, in the same style as `uniaud32` and the OS/2 MultiMac drivers); `src/IWLWIFI.map` is the link map. `make -C src clean` removes `obj/` and the outputs.
+The result is `src/IWLWIF32.OS2` (a 32-bit OS/2 LX `PHYSDEVICE` module with a minimal 16-bit resident shim, in the same style as `uniaud32` and the OS/2 MultiMac drivers); `src/IWLWIFI.map` is the link map. `make -C src clean` removes `obj/` and the outputs.
 
 ## OS/2 / ArcaOS
 

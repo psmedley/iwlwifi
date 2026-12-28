@@ -10,9 +10,9 @@
 #define DRV_NAME        "IWLWIFI"
 #define DRV_VERSION     "0.0.2"
 #define DRV_BUILD       "mixed16/32"
-#define DRV_NIF         "IWLWIFI32_NIF"
-#define DRV_NIF_LC      "iwlwifi32_nif"
-#define DRV_NIF_FILE    "IWLWIFI32.NIF"
+#define DRV_NIF         "IWLWIF32_NIF"
+#define DRV_NIF_LC      "iwlwif32_nif"
+#define DRV_NIF_FILE    "IWLWIF32.NIF"
 
 #ifndef TRACE
 #define TRACE 1

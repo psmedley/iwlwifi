@@ -12,7 +12,7 @@ HDRS   = os2/kee.h os2/drv.h os2/os2dd.h wlan/hw.h wlan/wlan.h iwl/iwl.h mac32/m
 
 OBJS   = obj/mac32hdr.obj $(addprefix obj/,$(addsuffix .obj,$(M32C) $(OS2C) $(WLANC) $(IWLC)))
 
-IWLWIFI32.OS2: obj $(OBJS) iwlwifi.lnk
+IWLWIF32.OS2: obj $(OBJS) iwlwifi.lnk
 	wlink @iwlwifi.lnk
 
 obj:
@@ -34,6 +34,6 @@ obj/%.obj: iwl/%.c $(HDRS)
 	wcc386 $(CFLAGS) -fo=$@ $<
 
 clean:
-	rm -rf obj IWLWIFI32.OS2 IWLWIFI32.map
+	rm -rf obj IWLWIF32.OS2 IWLWIF32.map
 
 .PHONY: clean

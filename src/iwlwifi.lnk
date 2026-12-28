@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# wlink directives for IWLWIFI32.OS2, the MAC32 build: an LX physical device driver whose only 16-bit code is the
+# wlink directives for IWLWIF32.OS2, the MAC32 build: an LX physical device driver whose only 16-bit code is the
 # template header mac32hdr.obj (0BSD). Everything else is flat 32-bit. mac32hdr.obj MUST be first.
 format os2 lx physdevice
-name IWLWIFI32.OS2
-option quiet,map=IWLWIFI32.map,verbose,caseexact,nodefaultlibs,modname=IWLWIFI,nofarcalls,mixed1632
+name IWLWIF32.OS2
+option quiet,map=IWLWIF32.map,verbose,caseexact,nodefaultlibs,modname=IWLWIF32,nofarcalls,mixed1632
 option description '@#IWLWIFI-OS2:0.0.3#@##1## 25 Dec 2026 12:00:00     ARCAOS-DEV::en:US:2:::@@Intel Wireless (iwlwifi, MAC32) PCIe WiFi driver for OS/2 and ArcaOS'
 
 import KEE_40                  KEE.40
