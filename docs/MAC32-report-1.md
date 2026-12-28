@@ -47,6 +47,25 @@ the sleep (`KernBlock`) is fine. We have not yet compared this with the older ND
 
 Still not tried on hardware: `irq_detach` with a second `irq_attach_msi`, and two CPUs.
 
+## A finding for the interface documentation: the transmit frame belongs to the stack
+
+Our first throughput runs showed a download of about 1 MB/s on 2.4 GHz (the same laptop does 9.7 MB/s with our older NDIS 2 build, and
+11-16 MB/s on 5 GHz with MAC32). The cause was in our driver, and it is easy to repeat in another one: our core rewrote bytes 6-11
+of the frame it was given (it builds the SNAP header there) before it copied the frame into the card's queue. With NDIS 2 that was
+our own bounce buffer. With MAC32 it is the stack's buffer, and after `MAC32_BUSY` the stack sends the same frame again, now
+with a damaged source address (`AA:AA:03:00:00:00`), which the access point does not acknowledge. With the transmit queue
+full, every retry after BUSY failed, each costing several milliseconds of air time. We now save the six bytes and put them
+back before `transmit` returns, BUSY included. After that: 9.01 MB/s on 2.4 GHz (HT20, two streams, Intel 8260), with 3 failed
+transmissions against 789 good ones, down from about 1,600 against 500.
+
+Suggestion: say in mac32.h at `transmit` that the frame is read-only and must be unchanged when the call returns, in
+particular after `MAC32_BUSY`. We found it from the status text, not from the documentation.
+
+A second, smaller one: after `MAC32_BUSY` we first called `tx_ready` at the next defer pass whatever the state of our queue. The
+stack retried at once, got BUSY again and the loop used about half a second of CPU per second (T470s at 1 MB/s). We now call
+`tx_ready` after the next transmit completion, with a fall-back every 64th pass. A line in the draft saying `tx_ready` is
+for "there is room now", and not "try again", could save the next author the same loop.
+
 ## Comments on the interface (none blocking)
 
 * `fw_name` runs before the DEVICE= arguments are visible to the MAC, so a `/NOFW`-style switch cannot be used there; we read a
