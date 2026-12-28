@@ -69,3 +69,12 @@ The template and header are 0.5's (`MAC32_BANNER` is set; `MAC32_FAILCALLS` is n
 * `rx_deliver`: flush once after the pass from the top of the defer is preferred, 256 frames a pass at most (their queue holds 512). Changed: `ndis_rx_put` now flushes only at 256 pending, `m32_finish` flushes at the end of the pass. From inside an op (`poll`) `rx_deliver` only queues. Measured by them: 856 bytes from the top of the defer through `transmit` inside `rx_deliver`.
 * `link`: a new `bps` while up is fine, once a second at most is plenty; `link( 0 )` does not reset connections (an ssh session survived 8 s down). Strategy requests, defers, ops and poll all run under the 16-bit driver lock today; the handler and timer do not.
 * `dma_alloc` returning NULL logs nothing: this driver now logs it, frees what it got and fails `mac32_init`.
+
+## Lesson: the transmit frame belongs to the stack
+
+`ops->transmit` gets a pointer into the stack's own buffer, and the stack sends the same frame again after `MAC32_BUSY`.
+The NDIS 2 build copied the frame into its own bounce buffer first, so the core's `eth_to_llc` could overwrite
+`eth[6..11]` (the SNAP header) in place. Under MAC32 that damaged the frame: a frame sent again after BUSY went out with the
+transmitter address `AA:AA:03:00:00:00` and was never acknowledged. On a 2.4 GHz link with a full transmit queue this cut a
+download from 9 MB/s to 1 MB/s (Intel 8260, T470s). The core now saves and restores those 6 bytes around the call. A driver
+that edits the frame in place must put it back before it returns, also when it returns BUSY.
