@@ -303,7 +303,7 @@ static int time_event(USHORT add, USHORT duration, USHORT max_delay)
       fmemset((UCHAR FAR *)sp, 0, sizeof(sp));
       put32((UCHAR FAR *)sp, ID_AND_COLOR(0, 0));
       put32((UCHAR FAR *)sp + 4, (ULONG)FW_CTXT_ACTION_ADD);
-      put32((UCHAR FAR *)sp + 12, 900UL);          /* conf_id ASSOC (0), duration_tu */
+      put32((UCHAR FAR *)sp + 12, 1900UL);         /* conf_id ASSOC (0), duration_tu */
       return iwl_cmd1(WIDE_ID(3, 5), (UCHAR FAR *)sp, 24);
    }
    fmemset((UCHAR FAR *)&c, 0, sizeof(c));
@@ -641,8 +641,8 @@ int hw_join_prepare(net_t *n)
    g_pn_lo = 0;
    if (IWL_IS_GEN2(g_cfg->family) && iwl22_dataq_create(STATION_ID))
       return -6;
-   /* stay on the channel for association: up to about one second (Linux uses up to 1000 TU here) */
-   if (!g_teoff && time_event(1, 1000, (USHORT)(g_jbcn / 2)) == 0)
+   /* stay on the channel for association: up to about two seconds (Linux uses up to 1000 TU here; 10 authentication tries need 1.5 s) */
+   if (!g_teoff && time_event(1, 2000, (USHORT)(g_jbcn / 2)) == 0)
       g_te_on = 1;
    return 0;
 }

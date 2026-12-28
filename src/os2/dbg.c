@@ -337,11 +337,11 @@ static void build_status(void)
    }
    nl();
    {
-      extern ULONG g_jt[8];
-      extern USHORT g_jt_ret[6];
+      extern ULONG g_jt[10];
+      extern USHORT g_jt_ret[10];
 
       ps("JOINT(ms at the end of each authentication wait, hw_wait result): ");
-      for (i = 0; i < 6; i++) { ph(g_jt[i], 4); ps("/"); ph(g_jt_ret[i], 4); ps(" "); }
+      for (i = 0; i < 10; i++) { ph(g_jt[i], 4); ps("/"); ph(g_jt_ret[i], 4); ps(" "); }
       nl();
    }
    ps("DATA rx="); ph(g_rx_data, 4); ps(" ndis="); ph(g_rx_ndis, 4); ps(" eapol="); ph(g_rx_eapol, 4);

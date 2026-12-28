@@ -17,8 +17,8 @@ USHORT g_nnet;
 USHORT g_joined, g_authorized, g_ptk_on, g_open_net;
 UCHAR  g_jbssid[6], g_jssid[32], g_jslen, g_jch;
 USHORT g_jfail;
-ULONG  g_jt[8];                                          /* join timing, ms since the join began: auth tries 1..6 (end of each wait), then the tx_auth return of try 1 */
-USHORT g_jt_ret[6];                                      /* hw_wait's result per try: 0 = flag set, else timeout/error */
+ULONG  g_jt[10];                                          /* join timing, ms since the join began: auth tries 1..6 (end of each wait), then the tx_auth return of try 1 */
+USHORT g_jt_ret[10];                                      /* hw_wait's result per try: 0 = flag set, else timeout/error */
 USHORT g_lost_reason = 0xFFFF;
 ULONG  g_lost_ms, g_dlog_ms[8];
 UCHAR  g_dlog_fc[8];
@@ -1430,7 +1430,7 @@ int sta_join(UCHAR FAR *want_bssid, USHORT any)
    {
       ULONG jt0 = dd_ms();
 
-      for (att = 1; att <= 6; att++) {                    /* open-system authentication (6 x 150 ms fits inside the 1000 TU time event and outlasts AP band-steering drops) */
+      for (att = 1; att <= 10; att++) {                   /* open-system authentication (10 x 150 ms fits inside the 2000 TU time event; seen: APs that ignore the first 5 frames) */
          int wr;
 
          g_auth_rx = 0;
