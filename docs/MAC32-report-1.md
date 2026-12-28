@@ -66,6 +66,19 @@ stack retried at once, got BUSY again and the loop used about half a second of C
 `tx_ready` after the next transmit completion, with a fall-back every 64th pass. A line in the draft saying `tx_ready` is
 for "there is room now", and not "try again", could save the next author the same loop.
 
+## Throughput through the interface (Intel 8260, a ThinkPad T470s)
+
+Same AP and spot, 5 GHz channel 100, VHT80, two streams, WPA2-PSK, an HTTPS download with `wget`:
+
+* writing to `NUL`: **26.1 MB/s** (one run)
+* writing to the disk: 10 to 12 MB/s (the disk of that laptop was the limit; the three runs were 10.5, 10 and 12 MB/s)
+
+Where the time goes during a download (cycles, from a counter in our status text; about 2.7 GHz): the card's service work
+10.7 % of the whole run, about 20 % of one CPU during the transfer; the stack's own `rx_get` and `rx_put` calls under 0.5 %;
+`rx_deliver`, which runs the stack's input path inside our defer, 0.9 % (about 51 microseconds per delivery); `transmit` 0.2 %.
+Frames per `rx_deliver`: about 23. So the interface itself costs little CPU: at 26 MB/s there is no sign of the host being the
+limit. (The 2.4 GHz link, HT20, did 9.0 MB/s to disk with the same card; we have not measured it to `NUL`.)
+
 ## Comments on the interface (none blocking)
 
 * `fw_name` runs before the DEVICE= arguments are visible to the MAC, so a `/NOFW`-style switch cannot be used there; we read a
