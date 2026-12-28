@@ -27,6 +27,10 @@ obj/%.obj: mac32/%.c $(HDRS)
 obj/%.obj: os2/%.c $(HDRS)
 	wcc386 $(CFLAGS) -fo=$@ $<
 
+# dbg.c carries the build date and time: compile it on every build so the status text shows when the driver was made
+obj/dbg.obj: FORCE
+FORCE:
+
 obj/%.obj: wlan/%.c $(HDRS)
 	wcc386 $(CFLAGS) -fo=$@ $<
 
@@ -36,4 +40,4 @@ obj/%.obj: iwl/%.c $(HDRS)
 clean:
 	rm -rf obj IWLWIF32.OS2 IWLWIF32.map
 
-.PHONY: clean
+.PHONY: clean FORCE
