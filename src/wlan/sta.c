@@ -1275,15 +1275,20 @@ static int tx_eth(UCHAR FAR *eth, USHORT len, USHORT flags)
       seq_put((UCHAR FAR *)g_hdr);
    {
       USHORT blen, n8023;
-      UCHAR FAR *body = eth_to_llc(eth, len, &blen, &n8023);
+      UCHAR sv[6];
+      UCHAR FAR *body;
 
+      fmemcpy((UCHAR FAR *)sv, eth + 6, 6);            /* eth_to_llc overwrites eth[6..11]; the frame belongs to the stack (MAC32), which sends it again after BUSY */
+      body = eth_to_llc(eth, len, &blen, &n8023);
       g_tx_8023 += n8023;
       if (blen < 3 || blen > 1536) {                   /* an 802.3 frame without an LLC header, or too long    */
+         fmemcpy(eth + 6, (UCHAR FAR *)sv, 6);
          rt_lock_release(&g_txlk);
          rt_irq_restore(fl);
          return -1;
       }
-      rc = hw_data_tx((UCHAR FAR *)g_hdr, hl, body, blen, flags);
+      rc = hw_data_tx((UCHAR FAR *)g_hdr, hl, body, blen, flags);   /* copies the body into the transmit slot */
+      fmemcpy(eth + 6, (UCHAR FAR *)sv, 6);
    }
    rt_lock_release(&g_txlk);
    rt_irq_restore(fl);
