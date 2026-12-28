@@ -14,7 +14,7 @@ it into its own blocks and called `file_free`. 4 MB per file was enough for this
 
 **2. Does the card come up? Yes.** `STATE=READY`, no firmware error, no hardware error, the firmware's ALIVE seen, and
 `MAC=4C:34:88:9F:BC:DF (firmware at boot)`: the card's own address was known inside `mac32_init`, before the stack bound. A scan
-finds 20 networks. (The card does not yet associate; see below. That is not MAC32 as far as we can tell.)
+finds 20 networks. (It also joins an AP; see the update below.)
 
 **3. Does MSI work on the 7265? Yes, as far as it goes.** `irq_attach_msi` returned 0 (`MSI=1 stage=4`), the interrupt handler
 was entered 341 times in the first minute after boot, and our 32 ms polling fall-back found nothing the interrupt had missed. The card
