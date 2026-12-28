@@ -689,6 +689,7 @@ void load_ini(void)
    if ((d = ini_dig("RM")) >= 0)         g_norm = (UCHAR)(d == 0);
    if ((w = ini_num("IRQ")) >= 0)        g_irq_force = (UCHAR)(w > 0 && w < 24 ? w : 0);
    if ((w = ini_num("CHANNEL")) >= 0)    g_forcech = (UCHAR)(w < 255 ? w : 0);
+   if ((w = ini_num("BAND")) >= 0)       g_forceband = (UCHAR)(w == 5 ? 5 : w == 2 ? 2 : 0);   /* 5 = 5 GHz only, 2 = 2.4 GHz only */
 
    n = ini_val("NETADDRESS", s, sizeof(s));
    if (n > 0) {

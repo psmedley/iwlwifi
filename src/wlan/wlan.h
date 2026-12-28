@@ -42,6 +42,8 @@ extern UCHAR  g_j40, g_jsco, g_jnss;            /* 40 MHz in use, its secondary 
 extern UCHAR  g_jht_mcs[2];                     /* the AP's HT rx MCS bytes from its association response     */
 extern UCHAR  g_jrates[12];                     /* the AP's legacy rates (association response), 802.11 units */
 extern USHORT g_jnrates;
+extern UCHAR  g_forceband;                      /* PROTOCOL.INI BAND: 2 = 2.4 GHz only, 5 = 5 GHz only, 0 = both */
+#define BAND_OK(c)  (!g_forceband || (g_forceband == 5) == ((c) > 14))   /* is primary channel c in the chosen band */
 extern UCHAR  g_forcech;                        /* PROTOCOL.INI CHANNEL: join only this primary channel      */
 extern UCHAR  g_maxnss;                         /* PROTOCOL.INI STREAMS (1 or 2, default 2)                   */
 extern UCHAR  g_maxw;                           /* PROTOCOL.INI MAXWIDTH (0 20, 1 40, 2 80 MHz)              */

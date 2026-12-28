@@ -126,7 +126,8 @@ static USHORT pick_scan_chans(UCHAR *out, USHORT max)
          }
    }
    for (i = 0; i < g_nvm_nchan && n < max; i++)
-      out[n++] = g_nvm_chan[i];
+      if (BAND_OK(g_nvm_chan[i]))
+         out[n++] = g_nvm_chan[i];
    return n;
 }
 
