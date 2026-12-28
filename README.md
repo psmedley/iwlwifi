@@ -9,7 +9,7 @@ has the same shape as the [QCA6174 driver](https://github.com/psmedley/qca6174) 
 
 * a **GenMAC-compatible device** (`\DEV\WRND32$`, DosDevIOCtl category 99h OID GET/SET), so the ArcaOS
   **Wireless LAN Monitor** and `wpa_supplicant` can drive it, and
-* an **NDIS 2.0.1 MAC** (`IWLWIFI_NIF`), so the OS/2 TCP/IP stack binds to it as `lanN`.
+* an **NDIS 2.0.1 MAC** (`IWLWIFI32_NIF`), so the OS/2 TCP/IP stack binds to it as `lanN`.
 
 The chip side is a port of OpenBSD's **iwm(4)** (ISC licence), cross-checked line by line against Linux
 **iwlwifi** (`pcie/`, `mvm/`, `fw/api/`). It is a mixed 16/32-bit physical device driver (a small 16-bit NDIS shim, the rest flat 32-bit code) built with Open Watcom 2.0 and
@@ -68,7 +68,7 @@ registers with the Resource Manager (visible in `rmview`). `MSI = 0` and `RM = 0
 
 ## Install
 
-1. Copy `bin\IWLWIFI.OS2` and `bin\IWLWIFI.NIF` to `C:\IBMCOM\MACS`.
+1. Copy `bin\IWLWIFI32.OS2` and `bin\IWLWIFI32.NIF` to `C:\IBMCOM\MACS`.
 2. Copy the firmware file(s) for your adapter (table above; from `bin\firmware\` or linux-firmware `intel/iwlwifi/`) to `C:\IBMCOM\MACS\IWLWIFI\`.
 3. Run NAPS or MPTS and add the Adapter and TCPIP protocol. The description will come up as `Intel Wireless (iwlwifi family) PCIe WLAN (OS/2 native)`
 4. Reboot. `copy \DEV\WRND32$ con` prints the driver state (including `BOOTFW=` and `MAC=... (firmware at boot)`);

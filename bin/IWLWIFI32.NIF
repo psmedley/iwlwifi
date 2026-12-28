@@ -1,0 +1,10 @@
+[IWLWIFI32]
+Type = NDIS
+Title = "Intel Wireless (iwlwifi family) PCIe WLAN (32-bit, MAC32)"
+Version = 0.0
+DriverName = WRND32$
+Xports = NETBEUI, LANDD
+
+[File]
+Name = IWLWIFI32.OS2
+Path = IBMCOM\MACS

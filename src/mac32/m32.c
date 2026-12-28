@@ -31,7 +31,7 @@ static const struct mac32_ops g_ops = {
 
 static int MAC32_CALL m32_fw_name(struct mac32 *m, unsigned i, char *name, unsigned len);
 
-/* The module name is the DriverName of the [IWLWIFI_NIF] section of PROTOCOL.INI (and the GenMAC device). */
+/* The module name is the DriverName of the [IWLWIFI32_NIF] section of PROTOCOL.INI (and the GenMAC device). */
 struct mac32 MAC32_CALL mac32_card = {
    sizeof(struct mac32), MAC32_VERSION, "WRND32$", &g_ops,
    .fw_name = m32_fw_name
@@ -727,7 +727,7 @@ static void parse_args(const char *p)
 
 /* ---- firmware files (interface 1.2) ---------------------------------------------------------------- */
 /* The template reads the files fw_name names, at INIT, and PROTMAN keeps them; mac32_init takes them with file_get (flat memory,
- * not contiguous: copied into the firmware blob blocks) and gives them back. Names are relative to the folder of IWLWIFI.OS2, so
+ * not contiguous: copied into the firmware blob blocks) and gives them back. Names are relative to the folder of IWLWIFI32.OS2, so
  * IWLWIFI\x.ucode is \IBMCOM\MACS\IWLWIFI\x.ucode as ever. PROTOCOL.INI BOOTFW = 0 asks for no file. */
 #define FW_DIR  "IWLWIFI\\"
 

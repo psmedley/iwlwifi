@@ -185,7 +185,7 @@ int MAC32_CALL mac32_extnext(struct mac32 *m, void *ctl)
 
       for (i = 0; i < RB_END; i++)
          rb[i] = 0;
-      rb_str(RB_NAME, RB_DESC - RB_NAME, "IWLWIFI.OS2");
+      rb_str(RB_NAME, RB_DESC - RB_NAME, "IWLWIFI32.OS2");
       rb_str(RB_DESC, RB_VEND - RB_DESC, "Intel WiFi MAC32 driver");
       rb_str(RB_VEND, RB_ADESC - RB_VEND, "psmedley");
       rb_str(RB_ADESC, RB_END - RB_ADESC, hw_name());

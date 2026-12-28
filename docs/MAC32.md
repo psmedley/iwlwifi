@@ -56,7 +56,7 @@ export INCLUDE=
 make -C src
 ```
 
-`wlink` accepts the template's link options (`mixed1632`, `nofarcalls`), so JWlink is not needed. The result is `src/IWLWIFI.OS2`.
+`wlink` accepts the template's link options (`mixed1632`, `nofarcalls`), so JWlink is not needed. The result is `src/IWLWIFI32.OS2` (with `bin/IWLWIFI32.NIF`; the section of PROTOCOL.INI is `[IWLWIFI32_NIF]`, `DriverName = WRND32$`). The firmware folder stays `\IBMCOM\MACS\IWLWIFI\` (agreed with Arca Noae).
 
 ## Draft 0.5 notes that were taken in
 
