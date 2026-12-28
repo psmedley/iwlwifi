@@ -2,7 +2,7 @@
 
 For Mike. Driver: IWLWIFI.OS2, branch `mac32` of psmedley/iwlwifi, built 27 Dec 2026 against MAC32 draft 0.6 / interface 1.2
 (your mac32.h and mac32hdr.asm from MAC32-firmware-test, `MAC32_FIRMWARE` on). Machine: an Intel Wireless-AC 7265
-(PCI 8086:095B, subsystem 8086:5210; CPU count not recorded), firmware `iwlwifi-7265D-29.ucode` (1,036,312 bytes). Status text taken from the
+(PCI 8086:095B, subsystem 8086:5210), firmware `iwlwifi-7265D-29.ucode` (1,036,312 bytes). Status text taken from the
 driver's own device (`copy \DEV\WRND32$ con`).
 
 ## The three things you asked about
@@ -32,18 +32,20 @@ Not yet tried: `irq_detach` and a second attach on hardware (`echo up > \DEV\WRN
 * Our private GenMAC device `\DEV\WRND32$` (strategy requests, status text, OIDs) answers through `mac32_strategy`; the supplicant
   tools talk to it as before (about 400 IOCtls in the status).
 
-## What does not work yet, and what we don't know
+## Update: the card joins, and frames go through the interface
 
-The card does not join the access point: the first frame we send (open authentication) gets no reply. Six tries over about a
-second, each reported transmitted OK by the firmware; no management frame from the AP, nothing addressed to us, while 15 beacons of
-that AP arrive during the same time (so channel and receive are right). We do not know yet whether this is the 32-bit layer or a
-problem the 7265 already had on the older NDIS 2 build; we have asked for that build's status from the same card. A new line
-in the status (`JOINT`) records the time each wait lasted, to rule out that our sleep (`KernBlock`) returns early in this
-environment. Nothing in what we can see points to PROTMAN.
+A second status from the same kind of card (an Intel 7265 in another machine, same firmware file, same AP) from the build with
+the join timing: `LINK=JOINED`, `PTK AUTHORIZED`, HT20, rssi about -42 dBm. About 2,300 frames came in through `rx_put`
+(`rx=0x90C`) and 45 went out through `transmit` (`tx=0x2D`), `txerr=0`, `nobuf=2`. TX aggregation was set up
+(ADDBA accepted). So the data path (transmit, rx_put, rx_deliver, link) works with a Wi-Fi card. An Intel 8260 also joined and
+passed frames the same way. (Throughput was not measured with the Intel driver; a QCA6174 driver of the same author, on the same
+interface, did about 40 MB/s down and 12 MB/s up over SMB.)
 
-Counters on your side of the interface are therefore still zero (`rx=0 tx=0`); no frame has gone through `transmit` or `rx_put`
-yet. **So the data path of MAC32 (transmit, rx_put, rx_deliver, link, tx_ready) is still untested with a Wi-Fi card.** We will
-report as soon as an association works.
+The join needs retries, and we do not know why. The AP ignores the first authentication frames: the 7265 got its reply on try 6
+of 6 (waits ended at 166, 330, 496, 660, 825 ms, then success at 856 ms), the 8260 on try 3. Each wait is about 150 ms as intended, so
+the sleep (`KernBlock`) is fine. We have not yet compared this with the older NDIS 2 build of the driver. Nothing points to PROTMAN.
+
+Still not tried on hardware: `irq_detach` with a second `irq_attach_msi`, and two CPUs.
 
 ## Comments on the interface (none blocking)
 
