@@ -57,6 +57,21 @@ ULONG  g_bar_len = 0x00010000UL;
 USHORT g_nbarsel;
 USHORT g_irq_hooked, g_irq_count, g_irq_spurious;
 USHORT g_tmr_hooked, g_tmr_ticks, g_tmr_found, g_poll_chain;
+/* Profile (status text PROF): processor cycles spent in the pieces of the receive and transmit path. */
+#pragma aux m32_rdtsc = ".586" "rdtsc" value [edx eax] modify exact [edx eax];
+extern unsigned __int64 m32_rdtsc(void);
+unsigned __int64 g_pf_hook, g_pf_svc, g_pf_dlv, g_pf_tx, g_pf_t0;
+ULONG  g_pf_ms0, g_pf_ndlv, g_pf_nfr;
+typedef union { unsigned __int64 q; struct { ULONG lo, hi; } w; } PFQ;
+
+/* One counter in millions of cycles: 0 hook, 1 rx_get/rx_put calls, 2 rx_deliver, 3 transmit, 4 elapsed since the first pass. */
+ULONG m32_pf_mcycles(USHORT which)
+{
+   PFQ v;
+
+   v.q = which == 0 ? g_pf_hook : which == 1 ? g_pf_svc : which == 2 ? g_pf_dlv : which == 3 ? g_pf_tx : (g_pf_t0 ? m32_rdtsc() - g_pf_t0 : 0);
+   return (v.w.hi << 12) | (v.w.lo >> 20);
+}                    /* start: ms; rx_deliver calls and the frames they carried */
 USHORT g_hook_runs, g_hook_armfail, g_lat_max, g_lat_n, g_busy_max, g_in_hook;
 ULONG  g_lat_sum, g_busy_tot, g_busy_win, g_win_t;
 
@@ -362,8 +377,10 @@ void boot_attach_irq(void)
 /* ---- receive: the stack's buffers, one copy ------------------------------------------------------- */
 UCHAR *ndis_rx_get(void **h)
 {
+   unsigned __int64 c0 = m32_rdtsc();
    UCHAR *p = (UCHAR *)SVC->rx_get(M, h);
 
+   g_pf_svc += m32_rdtsc() - c0;
    if (!p)
       mac32_card.stats.rx_nobuf++;
    g_rx_last = p;
@@ -383,7 +400,12 @@ void ndis_rx_put(void *h, USHORT len)
       else
          s->rx_mcast++;
    }
-   SVC->rx_put(M, h, len);
+   {
+      unsigned __int64 c0 = m32_rdtsc();
+
+      SVC->rx_put(M, h, len);
+      g_pf_svc += m32_rdtsc() - c0;
+   }
    if (++g_rxpend >= M32_RXMAX)
       m32_rx_flush();                                   /* the end of the pass flushes: this is only the 256-frame limit (the stack queues 512) */
 }
@@ -398,8 +420,15 @@ void m32_rx_flush(void)
    if (!g_rxpend || g_in_deliver)
       return;
    g_in_deliver = 1;
+   g_pf_nfr += g_rxpend;
+   g_pf_ndlv++;
    g_rxpend = 0;
-   SVC->rx_deliver(M);
+   {
+      unsigned __int64 c0 = m32_rdtsc();
+
+      SVC->rx_deliver(M);
+      g_pf_dlv += m32_rdtsc() - c0;
+   }
    g_in_deliver = 0;
 }
 
@@ -496,7 +525,13 @@ static void MAC32_CALL m32_defer(struct mac32 *m)
       t0 = dd_ms();
       g_in_hook = 1;
       w0 = hw_work();
-      hw_hook();
+      {
+         unsigned __int64 c0 = m32_rdtsc();
+
+         if (!g_pf_t0) { g_pf_t0 = c0; g_pf_ms0 = dd_ms(); }
+         hw_hook();
+         g_pf_hook += m32_rdtsc() - c0;
+      }
       g_in_hook = 0;
       m32_finish();
       if (!g_irq_count) {                               /* no interrupt on this machine: look again at once while frames keep coming (bounded) */
@@ -569,7 +604,12 @@ static int MAC32_CALL m32_transmit(struct mac32 *m, const void *frame, unsigned 
       m32_txerr(s);
       return MAC32_OK;                                  /* dropped, counted */
    }
-   r = sta_tx((UCHAR *)f, (USHORT)len);
+   {
+      unsigned __int64 c0 = m32_rdtsc();
+
+      r = sta_tx((UCHAR *)f, (USHORT)len);
+      g_pf_tx += m32_rdtsc() - c0;
+   }
    if (!g_irq_count && !g_in_hook)                      /* no interrupts: reap received frames / transmit results now */
       hook_arm();
    if (r == 0) {

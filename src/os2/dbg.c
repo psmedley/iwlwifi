@@ -359,6 +359,14 @@ static void build_status(void)
    {
       struct mac32_stats *st = &mac32_card.stats;
 
+      {
+         extern ULONG g_pf_ms0, g_pf_ndlv, g_pf_nfr, m32_pf_mcycles(USHORT which);
+         ULONG ems = dd_ms() - g_pf_ms0;
+
+         ps("PROF Mcycles: elapsed="); ph(m32_pf_mcycles(4), 8); ps(" (="); ph(ems, 8); ps("ms) hook="); ph(m32_pf_mcycles(0), 8);
+         ps(" rx_get+put calls="); ph(m32_pf_mcycles(1), 8); ps(" rx_deliver="); ph(m32_pf_mcycles(2), 8);
+         ps(" transmit="); ph(m32_pf_mcycles(3), 8); ps(" deliveries="); ph(g_pf_ndlv, 8); ps(" frames="); ph(g_pf_nfr, 8); nl();
+      }
       { extern USHORT g_txwait_slow; ps("MAC32 txwait-slow="); ph(g_txwait_slow, 4); nl(); }
       ps("MAC32 rx="); ph((ULONG)st->rx_frames, 8); ps(" rxbytes="); ph((ULONG)st->rx_bytes, 8);
       ps(" nobuf="); ph((ULONG)st->rx_nobuf, 4); ps(" tx="); ph((ULONG)st->tx_frames, 8);
