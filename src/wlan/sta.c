@@ -559,7 +559,7 @@ UCHAR  g_powersave;                                      /* PROTOCOL.INI POWERSA
 UCHAR  g_ax_gtk = 2;
 UCHAR  g_ax_ba = 1;
 UCHAR  g_ax_qos = 1;
-UCHAR  g_ax_mgmt;                                       /* PROTOCOL.INI AX200MGMT = 1: management frames keep an explicit rate after association (Linux does) */
+UCHAR  g_ax_mgmt = 1;                                   /* PROTOCOL.INI AX200MGMT: management frames keep an explicit legacy rate after association (Linux/OpenBSD) */
 UCHAR  g_ax_tlc = 1;                                   /* PROTOCOL.INI AX200TLC                                */
 UCHAR  g_rateadapt = 1;                                 /* PROTOCOL.INI RATEADAPT                               */
 static UCHAR  g_atx, g_atx_pend, g_atx_tok;
@@ -640,8 +640,14 @@ static void atx_tick(void)
       now = dd_ms();
       if (g_atx_next && (long)(now - g_atx_next) < 0)
          return;
-      if (hw_txagg_ok())
-         tx_addba_req();
+      if (hw_txagg_ok()) {
+         if (hw_txagg_in_hw()) {                        /* AX200/AX210 fw 77+: FW runs TX BA manager itself (TX_AMPDU_SETUP_IN_HW) */
+            g_atx = ATX_ON;
+            g_atx_ok++;
+            hw_txagg_offer(0, (USHORT)(g_addbawin ? g_addbawin : 64));
+         } else
+            tx_addba_req();
+      }
    }
 }
 

@@ -204,11 +204,18 @@ int hw_txagg_active(void)
    return g_txa_state == TXA_OFFER || g_txa_state == TXA_CFG || g_txa_state == TXA_ACTIVE;
 }
 
+extern UCHAR g_ax_tlc;
+
 int hw_txagg_ok(void)
 {
    if (!g_cfg || IWL_IS_3945(g_cfg->family))
       return 0;
    return iwl_txq_present(QI_AGG) && g_hw_ready && (IWL_IS_GEN2(g_cfg->family) || FW_CAPA(CAPA_DQA_SUPPORT)) && g_txa_state != TXA_FAILED;
+}
+
+int hw_txagg_in_hw(void)
+{
+   return g_cfg && IWL_IS_GEN2(g_cfg->family) && g_cmdver[CV_SCD] && g_ax_tlc;
 }
 
 void hw_txagg_offer(UCHAR tid, USHORT win)

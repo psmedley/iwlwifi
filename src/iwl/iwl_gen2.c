@@ -485,6 +485,8 @@ int iwl22_txq_alloc(UCHAR sta_id, UCHAR tid, USHORT size, USHORT FAR *qid)
          return -1;
       }
       g_dq_n = size;
+      if (g_txs > g_dq_n)
+         g_txs = g_dq_n;
       g_dq_ok = 1;
    }
    size = g_dq_n;

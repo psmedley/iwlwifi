@@ -1023,11 +1023,12 @@ static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT 
       put16(s + 4, (USHORT)(hlen + blen));
       fl = protect ? 0UL : 2UL;                    /* ENCRYPT_DIS unless the hardware encrypts (it adds the CCMP header)  */
       if (mgmt) {
-         fl |= 4UL;                                /* HIGH_PRI: management frame (Linux iwl_mvm_set_tx_params) */
          if (!g_assoc_on || !g_ax_tlc || g_ax_mgmt)
-            fl |= 1UL;                             /* CMD_RATE before TLC is configured (auth / assoc)        */
-         else
-            rate = 0UL;                            /* let firmware TLC pick rate/retries once associated      */
+            fl |= 1UL;                             /* CMD_RATE: explicit legacy rate (Linux iwl_mvm_use_host_rate / OpenBSD iwx_tx_fill_cmd) */
+         else {
+            fl |= 4UL;                             /* HIGH_PRI when firmware picks rate                       */
+            rate = 0UL;
+         }
       } else if (g_ax_tlc) {
          if (!protect)
             fl |= 4UL;                             /* HIGH_PRI: EAPOL handshake frames                        */
@@ -1140,15 +1141,15 @@ USHORT g_txrlog[16][4], g_txrlog_n;                /* non-GEN2: per TX response:
 
 void iwl22_ba_notif(UCHAR FAR *p, USHORT len)
 {
-   USHORT tc, rc, o;
+   extern USHORT g_txa_ba;
+   USHORT tc, o;
 
    g_ba22_n++;
    fmemcpy((UCHAR FAR *)g_ba_dump, p, len < 48 ? len : 48);
    if (len < 32)
       return;
    tc = get16(p + 28);
-   rc = get16(p + 30);
-   o = (USHORT)(32 + rc * 4);                      /* ra_tid entries: q_num, tid, ssn (4 bytes each), then the tfd entries (8 bytes each) */
+   o = 32;                                         /* COMPRESSED_BA_RES v4 (Linux fw/api/tx.h): tfd[] starts at offset 32 (ra_tid follows it) */
    if ((ULONG)o + (ULONG)tc * 8UL > (ULONG)len)
       return;
    if (iwl_txq_present(QI_AGG) && iwl_txq_qid(QI_AGG) != 0xFFFF) {   /* the aggregation queue: free what the block ack covers */
@@ -1156,8 +1157,10 @@ void iwl22_ba_notif(UCHAR FAR *p, USHORT len)
 
       if (!rt_lock_acquire(&g_hwtxlk, (USHORT)(rt_cpu_id() + 1))) {
          while (tc--) {
-            if (get16(p + o) == iwl_txq_qid(QI_AGG))
+            if (get16(p + o) == iwl_txq_qid(QI_AGG)) {
                iwl_txq_reclaim_to(QI_AGG, (USHORT)(get16(p + o + 2) & (DQ_N - 1)));
+               g_txa_ba++;
+            }
             o = (USHORT)(o + 8);
          }
          rt_lock_release(&g_hwtxlk);
@@ -1173,12 +1176,21 @@ void iwl_tx_done(UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
    if (len < stoff + 4)
       return;
    if (IWL_IS_GEN2(g_cfg->family)) {               /* new TX API: the response carries the ring index up to which the frames are done (SSN); an A-MPDU is released by its block ack */
+      extern USHORT g_txa_resp1, g_txa_ampdu_resp, g_txa_ampdu_frames;
+      USHORT aggq = (USHORT)(iwl_txq_present(QI_AGG) && (USHORT)(qid & 0x7F) == iwl_txq_qid(QI_AGG));
+
       if (g_addba_tx_pend && (USHORT)(qid & 0x7F) == g_addba_tx_qid && (USHORT)idx == g_addba_tx_idx) {
          fmemcpy((UCHAR FAR *)g_addba_txr, p, len < 48 ? len : 48);
          g_addba_txr_n++;
          g_addba_tx_pend = 0;
       }
       fmemcpy((UCHAR FAR *)g_txr_dump, p, len < 48 ? len : 48);
+      if (aggq && p[0] > 1) {
+         g_tx_last_rate = get32(p + 4);
+         g_txa_ampdu_resp++;
+         g_txa_ampdu_frames = (USHORT)(g_txa_ampdu_frames + p[0]);
+         return;
+      }
       st = (USHORT)(get16(p + stoff) & TX_STATUS_MSK);
       g_tx_last_st = get16(p + stoff);
       g_tx_last_rate = get32(p + 4);
@@ -1192,7 +1204,9 @@ void iwl_tx_done(UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
          USHORT fl = rt_irq_save();
 
          if (!rt_lock_acquire(&g_hwtxlk, (USHORT)(rt_cpu_id() + 1))) {
-            iwl_txq_reclaim_to((USHORT)((iwl_txq_present(QI_AGG) && qid == iwl_txq_qid(QI_AGG)) ? QI_AGG : QI_BE), (USHORT)(get32(p + stoff + 4) & (DQ_N - 1)));
+            iwl_txq_reclaim_to((USHORT)(aggq ? QI_AGG : QI_BE), (USHORT)(get32(p + stoff + 4) & (DQ_N - 1)));
+            if (aggq)
+               g_txa_resp1++;
             rt_lock_release(&g_hwtxlk);
          }
          rt_irq_restore(fl);
