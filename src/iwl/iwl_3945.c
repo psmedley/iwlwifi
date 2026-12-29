@@ -1896,6 +1896,8 @@ static int wpi_scan_band(USHORT is_5g)
          continue;
       if (g_forcech && c != g_forcech)
          continue;
+      if (!BAND_OK(c))
+         continue;
       if ((USHORT)((UCHAR *)(ch + 1) - g_wpi_scanbuf) > WPI_CMD_BUF_SZ - 4)
          break;
       ch->chan     = c;

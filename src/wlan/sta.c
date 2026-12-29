@@ -28,7 +28,7 @@ UCHAR  g_jht, g_jht_mcs[2], g_jrates[12];
 UCHAR  g_j40, g_jsco, g_jnss = 1;
 UCHAR  g_j80, g_jcf0, g_jvrx[2], g_jvsgi80, g_jvexp;
 USHORT g_jnrates;
-UCHAR  g_forcech, g_maxw = 2, g_maxnss = 2;      /* MAXWIDTH: 0 = 20, 1 = 40, 2 = 80 MHz (VHT)                  */
+UCHAR  g_forceband, g_forcech, g_maxw = 2, g_maxnss = 2;      /* MAXWIDTH: 0 = 20, 1 = 40, 2 = 80 MHz (VHT)                  */
 USHORT g_link_lost, g_ap_dropped;               /* g_ap_dropped: the AP sent a deauthentication / disassociation (a beacon must not clear it) */
 net_t *g_jnet;
 USHORT g_rx_mgmt[16];
@@ -1359,6 +1359,8 @@ int sta_join(UCHAR FAR *want_bssid, USHORT any)
       if (!any && !mac_eq(g_net[k].bssid, want_bssid))
          continue;
       if (g_forcech && g_net[k].ch != g_forcech)
+         continue;
+      if (!BAND_OK(g_net[k].ch))
          continue;
       rv = g_net[k].rssi ? (int)g_net[k].rssi : -120;
       if (best == 0xFFFF || rv > bestr) {
