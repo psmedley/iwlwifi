@@ -1615,7 +1615,7 @@ int iwl22_aggq_answer(UCHAR FAR *p, USHORT len)
    txq_t *q = &g_txq[QI_AGG];
    USHORT w;
 
-   if (len < 6 || get16(p + 2) || !q->nslot)
+   if (len < 6 || !q->nslot)                     /* Linux mvm/sta.c / OpenBSD iwx: rsp->flags is non-zero (ENABLE_QUEUE) on success */
       return -1;
    w = (USHORT)(get16(p + 4) & (IWL_IS_AX210(g_cfg->family) ? 0xFFFFU : 0xFFU));
    q->qid = get16(p);
