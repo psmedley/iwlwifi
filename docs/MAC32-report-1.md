@@ -79,6 +79,19 @@ Where the time goes during a download (cycles, from a counter in our status text
 Frames per `rx_deliver`: about 23. So the interface itself costs little CPU: at 26 MB/s there is no sign of the host being the
 limit. (The 2.4 GHz link, HT20, did 9.0 MB/s to disk with the same card; we have not measured it to `NUL`.)
 
+## Throughput on the 7265 (ThinkPad X250), 5 GHz VHT80, 2 streams
+
+Download to `NUL`: **27.7 MB/s**. Upload: **16.4 MB/s**. Same AP, channel 100, WPA2-PSK. No firmware error, no link drop, MSI on,
+receive and transmit block ack both active (about 21,000 aggregates in the upload).
+
+This run is on our *first* 32-bit build (the one from the file rename), before three fixes of ours that all concern the transmit
+path: the stack was asked for `tx_ready` after every defer pass (so it retried at once and looped), we wrote into the transmit
+frame (see the section above), and the join needed more authentication tries. The status shows the first two: `txbusy` 35,551
+against 198,503 frames sent in the upload (18 %), 154 failed frames out of about 5,800, and the busiest second at 61 % of the
+processor. So these numbers are a floor for this card; a run on the current build will follow.
+
+For comparison, the same card on our mixed 16/32-bit driver reached 12.2 MB/s down and 10.2 MB/s up (to disk).
+
 ## Comments on the interface (none blocking)
 
 * `fw_name` runs before the DEVICE= arguments are visible to the MAC, so a `/NOFW`-style switch cannot be used there; we read a
