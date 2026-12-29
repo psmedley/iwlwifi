@@ -92,6 +92,29 @@ processor. So these numbers are a floor for this card; a run on the current buil
 
 For comparison, the same card on our mixed 16/32-bit driver reached 12.2 MB/s down and 10.2 MB/s up (download to disk, upload over Samba).
 
+## Throughput on the AX200 (Dell XPS 13, Killer AX1650w), 5 GHz VHT80, 2 streams
+
+The same card, access point and spot, three configurations (download / upload over Samba):
+
+| driver and stack | down | up |
+|---|---|---|
+| mixed 16/32-bit driver, IBM stack | 11.9 MB/s | 13.5 MB/s |
+| mixed 16/32-bit driver, your stack | 54.6 MB/s | 36.9 MB/s |
+| pure 32-bit driver (MAC32), your stack | **68 MB/s** | **48.6 MB/s** |
+
+The access point sends at 2-stream VHT MCS 9 (780 Mbit/s) for 99.5 % of the frames and we send at the same rate, so 68 MB/s is
+about 70 % of the link rate. No firmware error, no drops, retry bit on 3.4 to 3.7 % of received frames.
+
+Where the time goes (cycles, about 2.2 GHz, same counters as above): the card's service work 0.7 % of the download session and
+1.3 % of the upload; `rx_deliver` (your input path, inside our defer) 0.1 %; `transmit` 0.6 %. Frames per `rx_deliver` in the
+download: about 52. The processor is idle for the interface and the driver; the link is the limit.
+
+Two things for the interface notes. With transmit aggregation a frame's completion is not a single TX response: it arrives later as
+a block-ack notification. We ask for `tx_ready` only after a completion since the last `MAC32_BUSY`, and had to count those
+notifications as completions or the stack was only released by a safety net (after the fix `txwait-slow` fell from 11,784 to 6,609 in
+a longer upload; it is the same effect, see the section on `tx_ready`). Also the first run on this machine joined 2.4 GHz channel 11
+(HT20, 130 Mbit/s) because that node was louder, and gave 9.9 MB/s: the access point choice matters more than anything in the driver.
+
 ## Comments on the interface (none blocking)
 
 * `fw_name` runs before the DEVICE= arguments are visible to the MAC, so a `/NOFW`-style switch cannot be used there; we read a
