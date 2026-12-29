@@ -111,8 +111,8 @@ download: about 52. The processor is idle for the interface and the driver; the 
 
 Two things for the interface notes. With transmit aggregation a frame's completion is not a single TX response: it arrives later as
 a block-ack notification. We ask for `tx_ready` only after a completion since the last `MAC32_BUSY`, and had to count those
-notifications as completions or the stack was only released by a safety net (after the fix `txwait-slow` fell from 11,784 to 6,609 in
-a longer upload; it is the same effect, see the section on `tx_ready`). Also the first run on this machine joined 2.4 GHz channel 11
+notifications as completions or the stack was only released by a safety net. The safety net still fires after the fix (6,609 times
+in 341,000 frames, 1.9 %; before: 11,784 in 221,000, 5.3 %, but on a different band, so not an exact comparison). Also the first run on this machine joined 2.4 GHz channel 11
 (HT20, 130 Mbit/s) because that node was louder, and gave 9.9 MB/s: the access point choice matters more than anything in the driver.
 
 ## Comments on the interface (none blocking)
