@@ -1275,6 +1275,10 @@ static USHORT rx_hdrlen(UCHAR FAR *f)
 UCHAR g_rxd[2][72];                              /* the first bad (0) and good (1) multi-queue descriptor + frame start */
 UCHAR g_rxd_set[2];
 
+/* Rate of the received data frames (firmware rate_n_flags v2 at byte 28 of the descriptor, 9000 / AX200 layout):
+ * g_rxm[modulation 0 CCK, 1 OFDM, 2 HT, 3 VHT, 4 HE][streams 1, 2][mcs 0..11]; and the retry bit / A-MPDU share. */
+USHORT g_rxm[5][2][12], g_rxd_n, g_rxd_retry, g_rxd_ampdu;
+
 void iwl_rx_mpdu_mq(UCHAR FAR *p, USHORT len)
 {
    USHORT dsz = (USHORT)(IWL_IS_AX210(g_cfg->family) ? 64 : 48);
@@ -1339,6 +1343,18 @@ void iwl_rx_mpdu_mq(UCHAR FAR *p, USHORT len)
       fl |= RXF_DECRYPTED;
       if (g_rx_lnf & 0x04000000UL)                 /* FH_RSCSR_RADA_EN: the hardware removed the MIC (Linux RX_FLAG_MIC_STRIPPED) */
          fl |= RXF_MIC_STRIPPED;
+   }
+   if (!IWL_IS_AX210(g_cfg->family) && (f[0] & 0x0C) == 0x08 && !(f[4] & 1)) {   /* unicast data frame */
+      ULONG rf = get32(p + 28);
+      USHORT md = (USHORT)((rf >> 8) & 7), mc = (USHORT)(rf & 0x0F);
+
+      g_rxd_n++;
+      if (f[1] & 0x08)
+         g_rxd_retry++;
+      if (get16(p + 6) & 0x20)                      /* phy_info IWL_RX_MPDU_PHY_AMPDU */
+         g_rxd_ampdu++;
+      if (md < 5 && mc < 12)
+         g_rxm[md][(rf >> 4) & 1][mc]++;
    }
    if (IWL_IS_AX210(g_cfg->family)) {
       a = p[40];
