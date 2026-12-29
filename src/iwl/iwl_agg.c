@@ -274,14 +274,22 @@ void txa_reset(void)                                    /* link down: the statio
 }
 
 /* AX200: the answer to the aggregation queue's SCD_QUEUE_CONFIG (queue number, flags, write pointer). */
+UCHAR  g_txa_ans[16], g_txa_ans_ok, g_txa_ans_rc;
+USHORT g_txa_ans_len, g_txa_ans_n;
+
 void txa_scd_answer(UCHAR idx, UCHAR ok, UCHAR FAR *p, USHORT len)
 {
-   USHORT fl;
+   USHORT fl, i;
 
    if (g_txa_state != TXA_CFG || idx != g_txa_cfg_idx || enter(&fl))
       return;
+   g_txa_ans_n++;                                       /* the answer as it came (status text AGGQ) */
+   g_txa_ans_ok = ok;
+   g_txa_ans_len = len;
+   for (i = 0; i < 16; i++)
+      g_txa_ans[i] = (UCHAR)(i < len ? p[i] : 0);
    if (g_txa_state == TXA_CFG) {
-      if (ok && iwl22_aggq_answer(p, len) == 0) {
+      if (ok && (g_txa_ans_rc = (UCHAR)(iwl22_aggq_answer(p, len) & 0xFF)) == 0) {
          g_txa_state = TXA_ACTIVE;
          g_txa_cfg_ok++;
       } else {
@@ -374,6 +382,9 @@ void txa_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), vo
    ps("TXAGG started="); ph(g_txa_started, 4); ps(" stopped="); ph(g_txa_stopped, 4); ps(" cfgok="); ph(g_txa_cfg_ok, 4);
    ps(" cfgfail="); ph(g_txa_cfg_fail, 4); ps(" cmdfail="); ph(g_txa_cmd_fail, 4); ps(" scdbug="); ph(g_txa_bug, 4);
    ps(" drain="); ph(g_txa_drain, 4); ps(" giveup="); ph(g_txa_giveup, 4); ps(" misalign="); ph(g_txa_misalign, 4); nl();
+   { extern UCHAR g_txa_ans[16], g_txa_ans_ok, g_txa_ans_rc; extern USHORT g_txa_ans_len, g_txa_ans_n; USHORT i;
+     ps("AGGQ answers="); ph(g_txa_ans_n, 4); ps(" ok="); ph(g_txa_ans_ok, 2); ps(" len="); ph(g_txa_ans_len, 4); ps(" rc="); ph(g_txa_ans_rc, 2); ps(" raw=");
+     for (i = 0; i < 16; i++) ph(g_txa_ans[i], 2); nl(); }
    ps("TXAGG banotif="); ph(g_txa_ba, 4); ps(" badnotif="); ph(g_txa_bad_notif, 4); ps(" single="); ph(g_txa_resp1, 4);
    ps(" ampdus="); ph(g_txa_ampdu_resp, 4); ps(" frames="); ph(g_txa_ampdu_frames, 4); nl();
 }
