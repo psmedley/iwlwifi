@@ -135,7 +135,7 @@ extern char *g_devname;
 #define CSR_DBG_HPET_MEM_REG_VAL             0xFFFF0000UL
 #define CSR_UCODE_SW_BIT_RFKILL              0x00000002UL
 #define CSR_UCODE_DRV_GP1_BIT_CMD_BLOCKED    0x00000004UL
-#define HOST_INT_TIMEOUT_DEF                 0x40
+#define HOST_INT_TIMEOUT_DEF                 0x10   /* 512 us (16 * 32 us); override with PROTOCOL.INI INTCOAL */
 
 /* HBUS: indirect access to the device's peripheral (PRPH) registers and SRAM */
 #define HBUS_TARG_MEM_RADDR     0x40C

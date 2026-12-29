@@ -135,6 +135,7 @@ void   ndis_set_irq(UCHAR irq);
 void   ndis_set_registered(USHORT ok);
 int    ndis_set_mac(UCHAR *m);
 UCHAR *ndis_rx_get(USHORT *handle);
+void   ndis_rx_free(USHORT handle);
 void   ndis_rx_put(USHORT h, USHORT len);
 void   ndis_hook_deliver(void);
 void   dd_genmac_ioctl(RP_GENIOCTL *rp);

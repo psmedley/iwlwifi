@@ -559,6 +559,16 @@ static void pi_line(char *l)
          g_cfg_mqbufs = (USHORT)(q & ~15);
          return;
       }
+      if (eqn(k, (USHORT)(e - k), "intcoal")) {
+         USHORT q = 0;
+
+         for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
+         while (*v >= '0' && *v <= '9')
+            q = (USHORT)(q * 10 + (*v++ - '0'));
+         if (q > 255) q = 255;
+         g_int_coal = (UCHAR)q;
+         return;
+      }
       if (eqn(k, (USHORT)(e - k), "ax200mgmt")) {
          for (v = p + 1; *v && (*v < '0' || *v > '9'); v++) ;
          g_ax_mgmt = (UCHAR)(*v == '1' ? 1 : 0);

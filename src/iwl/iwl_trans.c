@@ -211,6 +211,7 @@ static txq_t  g_txq[NTXQ];
 #define SLOT_PTR(q, s)  ((((s) & 32) ? DPTR((q)->buf2) : DPTR((q)->buf)) + ((s) & 31) * TX_SLOT_SZ)
 static DMA    g_kw, g_sched, g_rbd, g_rbstat, g_bigcmd, g_respbuf, g_fwdma;
 USHORT g_cfg_mqbufs = 256;                      /* PROTOCOL.INI MQBUFS = 64 | 128 | 256                                           */
+UCHAR  g_int_coal = HOST_INT_TIMEOUT_DEF;       /* PROTOCOL.INI INTCOAL (CSR_INT_COALESCING, 32 us units)                         */
 USHORT g_mq_nbuf = RX_NBUF;                     /* receive buffers posted on the multi-queue families (what the memory allowed) */
 static DMA    g_rxblk[MQ_NBUF / 16];            /* blocks of 64 KB, 16 buffers each (flat va + phys) */
 static USHORT g_rxcur;
@@ -452,7 +453,13 @@ static void rx_init(void)
           ((ULONG)RX_RB_TIMEOUT << FH_RCSR_RX_CONFIG_REG_IRQ_RBTH_POS) |
           FH_RCSR_RX_CONFIG_REG_VAL_RB_SIZE_4K |
           ((ULONG)RX_QUEUE_SIZE_LOG << FH_RCSR_RX_CONFIG_RBDCB_SIZE_POS));
-   mmio_wr8(CSR_INT_COALESCING, HOST_INT_TIMEOUT_DEF);
+   for (n = 0; n < RX_NBUF; n++) {
+      UCHAR *p = iwl_rxbuf_va(n);
+
+      if (p)
+         fmemset(p, 0, RBUF_SIZE);
+   }
+   mmio_wr8(CSR_INT_COALESCING, g_int_coal);
    if (g_cfg->host_int_oper)
       iwl_set(CSR_INT_COALESCING, 0x80000000UL);   /* IWM_HOST_INT_OPER_MODE (7260/3160)                    */
    iwl_nic_unlock();
@@ -504,9 +511,19 @@ static void rx_buffer(USHORT i)
       if (IWL_IS_AX210(g_cfg->family))
          break;                                    /* AX210 ships only one packet per RX buffer              */
    }
-   /* The buffer goes back to the device: clear it, so that what the next packets do not overwrite (aggregates differ in
-    * size, packet boundaries move) can never be read as a packet. An all-zero header ends the loop above. */
-   rt_setmem((PVOID)b, 0, RBUF_SIZE);
+   /* Clear only the 8-byte packet headers at each 64-byte alignment boundary touched by this DMA (plus one
+    * sentinel boundary), instead of zeroing the entire 4 KB page every time. */
+   if (IWL_IS_AX210(g_cfg->family)) {
+      put32(b, 0UL);
+      put32(b + 4, 0UL);
+   } else {
+      USHORT z;
+
+      for (z = 0; z < RBUF_SIZE && z <= off; z = (USHORT)(z + FH_RSCSR_FRAME_ALIGN)) {
+         put32(b + z, 0UL);
+         put32(b + z + 4, 0UL);
+      }
+   }
 }
 
 void iwl_rx_buffer(USHORT i)
