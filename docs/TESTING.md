@@ -552,3 +552,35 @@ the `bin/old-f27925b` pre-firmware-77 test build was removed.
   2. `iwl22_aggq_answer()` had rejected non-zero `rsp->flags` (`0x0001` = `TX_QUEUE_CFG_ENABLE_QUEUE`), failing Queue 2 setup (`e43f06e`).
   3. Queue 2 (`TID 0`) needed a 256-TFD ring (`cb_size = 5`, pre-allocated via `dma_big_alloc` in `iwl22_alloc()`) and `idx & (qn - 1)` byte-count table indexing with `hlen + blen` length, `ADD_STA` needed corrected `STA_FLG_MAX_AGG_SIZE_MSK` (`0x00780000`) / `STA_FLG_AGG_MPDU_DENS_MSK` (`0x03800000`) bitmasks and `assoc_id`, and `TLC_MNG_CONFIG_CMD v4` needed `STBC`/`LDPC` flags and a post-PTK refresh (`a0a82ce`).
 - **Verified result (`a0a82ce`):** `TXQ22 aq=100`, `TXAGG state=ACTIVE q=02 queued=00 banotif=74A3` (~30,000 compressed BA notifications reclaimed cleanly, ~95% aggregated TX), `tlcupd=0020 tlcrate=0011D317` (VHT80 2SS MCS 7 + LDPC + SGI), `FWERR=0`, `restarts=0`, `TXFAIL=0`, `CRC=0`, `DECFAIL=0`, `txbusy=0`, `nobuf=0`. Upload jumped from ~3.3 MB/s to **13.5 MB/s** alongside **14.7 MB/s** download.
+
+## Results with Mike Greene's TCP/IP stack (MAC32), and the 7265 on the current build
+
+Downloads are to `NUL`, uploads are over Samba. 5 GHz channel 100, VHT80, 2 streams, WPA2-PSK, unless stated.
+
+**AX200 (Dell XPS 13, Killer AX1650w `1A56:1653`, firmware 77), the same card, access point and spot with three configurations:**
+
+| driver and stack | build | down | up |
+|---|---|---|---|
+| mixed 16/32-bit (`main`), IBM stack | Dec 29 17:43:42 | 11.9 MB/s (similar to disk and `NUL`) | 13.5 MB/s |
+| mixed 16/32-bit (`main`), Mike Greene's stack | Dec 29 17:43:42 | 54.6 MB/s | 36.9 MB/s |
+| pure 32-bit (`mac32`), Mike Greene's stack | Dec 29 09:34:13 | **68 MB/s** | **48.6 MB/s** |
+
+The ceiling of about 12 MB/s seen on every Intel card with the IBM stack was the stack, not the driver. At 68 MB/s the access point sends at
+2-stream VHT MCS 9 (780 Mbit/s) for 99.5 % of the frames and the card sends at the same rate, about 70 % of the link rate; the retry bit is set on
+3.4 to 3.7 % of the received frames; `FWERR=0`, `restarts=0`, `TXFAIL=0`. Processor use (`PROF` line, about 2.2 GHz): the card's service work 0.7 %
+of the download session and 1.3 % of the upload, `rx_deliver` about 0.1 %, `transmit` 0.6 %; 52 frames per `rx_deliver` in the download.
+Seen and open: `nobuf=015F` on the mixed driver at 54 MB/s (351 times the stack had no receive buffer, 80 buffers); one receive block-ack request
+refused for lack of a buffer on the 32-bit driver (`refused=1`, `refusedwhy nobuf=1`); `txwait-slow` still counts 6,609 passes in 341,000 transmitted frames in the upload.
+
+The first 32-bit run on this machine joined 2.4 GHz channel 11 (HT20) because that node was louder and gave 9.9 MB/s down, 7.1 MB/s up: use `BAND = 5`.
+That run showed `txwait-slow=2E08`: aggregated transmit completions (compressed block-ack notifications, A-MPDU responses) were not counted as completions for
+`tx_ready` (commit 5e05088); the 5 GHz run is after that fix.
+
+**8260 (ThinkPad T470s), 32-bit driver, Mike Greene's stack:** 26.1 MB/s down to `NUL` (5 GHz VHT80); 10 - 12 MB/s to disk, where the laptop's disk was the limit.
+The per-piece cycle counts (`PROF`) showed the card's service work at 10.7 % of the whole run, `rx_deliver` 0.9 %, `transmit` 0.2 %.
+
+**7265 (ThinkPad X250):**
+- mixed driver, IBM stack, build Dec 29 17:43:42 (the build with the `ADD_STA` mask fix), 2.4 GHz channel 6 HT20, 2 streams: **10.2 MB/s down, 8.6 MB/s up**
+  (earlier 6 / 3.5); transmit aggregation active, `FWERR=0`, `TXFAIL=0`, `txbusy` 10,602 / 53,932 (the queue full while the stack pushes).
+- pure 32-bit driver (the first IWLWIF32 build, Dec 28 03:39:09, before the `tx_ready` and transmit-frame fixes), Mike Greene's stack, 5 GHz VHT80:
+  **27.7 MB/s down, 16.4 MB/s up**; `txbusy` 18 - 22 % of the frames sent, 154 failed frames in the upload.
