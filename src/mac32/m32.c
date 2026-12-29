@@ -712,6 +712,11 @@ void load_ini(void)
       if (w > 480) w = 480;
       g_cfg_mqbufs = (USHORT)(w & ~15L);
    }
+   if ((w = ini_num("INTCOAL")) >= 0) {
+      if (w > 255) w = 255;
+      g_int_coal = (UCHAR)w;
+   }
+   if ((d = ini_dig("AX200MGMT")) >= 0)  g_ax_mgmt = (UCHAR)(d == 1 ? 1 : 0);
    if ((d = ini_dig("AX200TLC")) >= 0)   g_ax_tlc = (UCHAR)(d == 0 ? 0 : 1);
    if ((d = ini_dig("STREAMS")) >= 0)    g_maxnss = (UCHAR)(d == 1 ? 1 : 2);
    if ((d = ini_dig("PROMISC")) >= 0)    g_promisc = (UCHAR)(d == 1);
