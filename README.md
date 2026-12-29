@@ -19,7 +19,7 @@ its assembler (WASM); no IBM DDK is needed.
 > | Intel Wireless-AC 8260 / 4165 | `8086:24F3`, `24F4`, `24F6` / `24F5` | `iwlwifi-8000C-36.ucode` | working | 10.5-11 MB/s down, 10.7 MB/s up (5 GHz HT40) |
 > | Intel Wireless-AC 8265 / 8275 | `8086:24FD` | `iwlwifi-8265-36.ucode` | working (boot-time firmware + automatic MAC verified; 2.4 GHz HT20: join, WPA2-PSK, transmit aggregation active) | no speeds reported yet |
 > | Intel Wireless-AC 9560 (CNVi) | `8086:A370` (subsystem `4030` tested); also `9FD0`, `9DF0`, `31DC` (experimental, not yet tried) | `iwlwifi-9000-pu-b0-jf-b0-46.ucode` | working (boot-time firmware + automatic MAC verified) | **15.4 MB/s down, 14.4 MB/s up** (5 GHz, 80 MHz VHT) |
-> | Intel Wi-Fi 6 AX200 / Killer AX1650 | `8086:2723` | `iwlwifi-cc-a0-77.ucode` (or `-50`) | working, experimental (scan, join, WPA2-PSK, DHCP, ping, downloads); firmware 77 recommended | 9.5 MB/s down (5 GHz VHT80, 2 streams, receive block ack), 300 MB without a reconnect; see docs/TESTING.md |
+> | Intel Wi-Fi 6 AX200 / Killer AX1650 | `8086:2723` | `iwlwifi-cc-a0-77.ucode` (or `-50`) | working (scan, join, WPA2-PSK, DHCP, RX/TX A-MPDU aggregation, firmware TLC rate scaling with LDPC, boot-time firmware verified); firmware 77 recommended | **14.7 MB/s down, 13.5 MB/s up** (5 GHz VHT80, 2 streams, RX/TX block ack); see docs/TESTING.md |
 > | Intel Wi-Fi 6 AX201 (CNVi) | `8086:A0F0`, `02F0`, `06F0`, `34F0`, `3DF0`, `43F0`, `4DF0` | `iwlwifi-QuZ-a0-hr-b0-77.ucode` (or `Qu-c0-hr-b0-77`) | working, experimental (tester report on `A0F0:0070`, QuZ/HR2: scan, join on HT40 2 streams, WPA2-PSK, RX block ack, data transfers) | awaiting speed figures |
 > | Intel WiFi Link 5100 / 5300 | `8086:4232`, `4237` / `4235`, `4236` | `iwlwifi-5000-5.ucode` | working, experimental (5100 `4232` tester: boot-time firmware + automatic MAC, WPA2-PSK, DHCP, RX block ack, host rate adaptation; 5300 not yet tried) | awaiting speed figures |
 > | Intel PRO/Wireless 3945ABG | `8086:4222`, `4227` | `iwlwifi-3945-2.ucode` | experimental (`iwl3945` / `wpi` path: BSM boot, plain EEPROM, host TX power, 802.11a/b/g, CCMP PTK, group frames decrypted in software); 3945 tester (T60): joins a WPA2 network on 5 GHz and gets DHCP immediately | - |
@@ -42,7 +42,7 @@ its assembler (WASM); no IBM DDK is needed.
 | Step | Code | Status |
 |---|---|---|
 | Find the card on the PCI bus (device table), map BAR0, DMA memory | `os2/pci.c`, `os2/mem.c`, `iwl/iwl_cfg.c` | written |
-| Stream the card's `.ucode` (and optional `.pnvm`) from `\IBMCOM\MACS\IWLWIFI\` at `CMD_INIT` (or `\DEV\WRND32$` fallback) and bring up the adapter + factory MAC at `CMD_INITCOMPLETE` before `NETBIND.EXE` | `os2/startup16.asm`, `os2/strat.c`, `os2/mem.c`, `iwl/iwl_fw.c` | working (tested on 7265, 8265, 9560) |
+| Stream the card's `.ucode` (and optional `.pnvm`) from `\IBMCOM\MACS\IWLWIFI\` at `CMD_INIT` (or `\DEV\WRND32$` fallback) and bring up the adapter + factory MAC at `CMD_INITCOMPLETE` before `NETBIND.EXE` | `os2/startup16.asm`, `os2/strat.c`, `os2/mem.c`, `iwl/iwl_fw.c` | working (tested on 7265, 8265, 9560, AX200) |
 | Power-up (APM), NIC init, receive ring, TX rings and scheduler, interrupt | `iwl/iwl_trans.c` | written |
 | INIT firmware: secured CPU1/CPU2 download over the FH service channel, ALIVE | `iwl/iwl_trans.c`, `iwl/iwl_mvm.c` | written |
 | NVM: MAC address, antennas, bands, channel list, LAR | `iwl/iwl_nvm.c` | written |
@@ -53,9 +53,8 @@ its assembler (WASM); no IBM DDK is needed.
 | WPA2-PSK: EAPOL queue to the supplicant, CCMP keys in the firmware (pairwise and group), CCMP header on transmit | `wlan/sta.c`, `iwl/iwl_mac.c` | written |
 | Data: Ethernet <-> 802.11 (LLC/SNAP), TX commands on the BE queue, RX MPDUs decrypted by the firmware | `wlan/sta.c`, `iwl/iwl_mac.c` | written |
 
-Also in: HT40 and 80 MHz (VHT) channels, receive and transmit aggregation (A-MPDU), host rate adaptation, optional power
-save (`POWERSAVE = 1`). Not done (see [docs/NEXT.md](docs/NEXT.md)): WPA3 / TKIP / WEP, roaming, 802.11ax, the
-22000 family and newer, the firmware's own receive reordering on the 9000 family. All options (`MAXWIDTH`, `STREAMS`,
+Also in: HT40 and 80 MHz (VHT) channels, receive and transmit aggregation (A-MPDU), host and firmware (TLC) rate adaptation, optional power
+save (`POWERSAVE = 1`). Not done (see [docs/NEXT.md](docs/NEXT.md)): WPA3 / TKIP / WEP, roaming, 802.11ax, Wi-Fi 7 (BE200 / `iwlmld`), the firmware's own receive reordering on the 9000 family. All options (`MAXWIDTH`, `STREAMS`,
 `AMPDU`, `AGGTX`, `RATEADAPT`, `POWERSAVE`, `CHANNEL`, `NETADDRESS`, `MSI`, `RM`) are described in `install\PROTOCOL.INI.example`.
 
 Interrupts: where ACPI.PSD offers one (as the OS/2 AHCI and NVMe drivers use), the driver asks it for a message-signalled
