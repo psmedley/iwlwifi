@@ -76,6 +76,7 @@ extern USHORT g_cfg_mqbufs;                      /* PROTOCOL.INI MQBUFS */
 extern UCHAR  g_ax_gtk;                          /* PROTOCOL.INI AX200GTK */
 extern UCHAR  g_ax_ba;                           /* PROTOCOL.INI AX200BA */
 extern UCHAR  g_ax_qos;                          /* PROTOCOL.INI AX200QOS */
+extern UCHAR  g_ax_mgmt;                         /* PROTOCOL.INI AX200MGMT */
 extern UCHAR  g_ax_tlc;                          /* PROTOCOL.INI AX200TLC = 0: no firmware rate scaling on the AX200 */
 extern UCHAR  g_rateadapt;                       /* PROTOCOL.INI RATEADAPT = 0 turns host rate adaptation off  */
 extern UCHAR  g_aggtx;                          /* PROTOCOL.INI AGGTX = 0 turns transmit aggregation off       */

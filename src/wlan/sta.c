@@ -559,6 +559,7 @@ UCHAR  g_powersave;                                      /* PROTOCOL.INI POWERSA
 UCHAR  g_ax_gtk = 2;
 UCHAR  g_ax_ba = 1;
 UCHAR  g_ax_qos = 1;
+UCHAR  g_ax_mgmt;                                       /* PROTOCOL.INI AX200MGMT = 1: management frames keep an explicit rate after association (Linux does) */
 UCHAR  g_ax_tlc = 1;                                   /* PROTOCOL.INI AX200TLC                                */
 UCHAR  g_rateadapt = 1;                                 /* PROTOCOL.INI RATEADAPT                               */
 static UCHAR  g_atx, g_atx_pend, g_atx_tok;

@@ -63,6 +63,7 @@
    ; (0); QoS data frames (AX200QOS = 1) or plain data frames (0); receive block-ack sessions (AX200BA = 1 on, the default: faster
    ; and more stable downloads; 0 off); receive buffers on the 9560 / AX200 (MQBUFS = 64 to 480, default 256: the AX200
    ; firmware stops if it runs out of buffers during a burst, so more is safer).
+   ; AX200MGMT = 1   (management frames, such as our block-ack request, keep an explicit rate after association, as Linux sends them; default 0)
    ; AX200BA = 0   (0: refuse block-ack requests; 2: do not answer them at all, a diagnostic)
    ; MQBUFS = 480
 

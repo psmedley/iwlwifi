@@ -1024,7 +1024,7 @@ static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT 
       fl = protect ? 0UL : 2UL;                    /* ENCRYPT_DIS unless the hardware encrypts (it adds the CCMP header)  */
       if (mgmt) {
          fl |= 4UL;                                /* HIGH_PRI: management frame (Linux iwl_mvm_set_tx_params) */
-         if (!g_assoc_on || !g_ax_tlc)
+         if (!g_assoc_on || !g_ax_tlc || g_ax_mgmt)
             fl |= 1UL;                             /* CMD_RATE before TLC is configured (auth / assoc)        */
          else
             rate = 0UL;                            /* let firmware TLC pick rate/retries once associated      */
