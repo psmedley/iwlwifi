@@ -96,7 +96,7 @@ void iwl22_rx_init(void)
    g_mq_wr = g_mq_nbuf;
    g_mq_wra = 0;
    g_mq_bufs = g_mq_nbuf;
-   mmio_wr8(CSR_INT_COALESCING, HOST_INT_TIMEOUT_DEF);
+   mmio_wr8(CSR_INT_COALESCING, g_int_coal);
 }
 
 void iwl22_alive_restock(void)
@@ -130,7 +130,7 @@ void iwl9_rx_init(void)
          put32(d + i * 8 + 4, 0UL);
       }
    }
-   for (i = 0; i < 4; i++) {                               /* the first buffers zeroed: any DMA write into them shows in the status */
+   for (i = 0; i < g_mq_nbuf; i++) {                       /* clear all RX buffers once at init so per-packet cleanup only clears touched headers */
       UCHAR *p = iwl_rxbuf_va(i);
 
       if (p)
@@ -153,7 +153,7 @@ void iwl9_rx_init(void)
    /* DMA snooping (bits 0, 1), default queue 0; receive DMA chunks of 64 bytes for an integrated (CNVi / SoC) part, 128 otherwise (bit 4) */
    iwl_prph_wr(RFH_GEN_CFG, 0x00000003UL | (g_cfg->integrated ? 0x00000000UL : 0x00000010UL));
    iwl_prph_wr(RFH_RXF_RXQ_ACTIVE, 0x00010001UL);          /* queue 0 (bits 0 and 16)                               */
-   mmio_wr8(CSR_INT_COALESCING, HOST_INT_TIMEOUT_DEF);
+   mmio_wr8(CSR_INT_COALESCING, g_int_coal);
    iwl_wr(RFH_Q_FRBDCB_WIDX_TRG, (ULONG)(g_mq_wr & ~7));
 }
 

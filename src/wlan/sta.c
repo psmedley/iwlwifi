@@ -312,7 +312,7 @@ static int tx_deauth(void)
  * to net80211 for this firmware). A frame that is missing for BA_HOLD_MS is skipped. Frames are held as Ethernet
  * frames in DMA memory (allocated at join time: the receive path must not allocate). */
 #define BA_N        2                                   /* sessions at once                                   */
-#define BA_WIN      32                                  /* window: a power of two (the slot of a number is sn % win) */
+#define BA_WIN      64                                  /* window: a power of two (the slot of a number is sn % win) */
 #define BA_SLOT     1520
 #define BA_HOLD_MS  100
 
@@ -338,7 +338,7 @@ static int    sn_less(USHORT a, USHORT b) { return sn_sub(a, b) > 2048; }
 
 static UCHAR FAR *ba_slot(USHORT bi, USHORT idx)
 {
-   return DPTR(g_ba_buf[bi]) + idx * BA_SLOT;
+   return DPTR(g_ba_buf[bi]) + (ULONG)idx * BA_SLOT;
 }
 
 /* Buffers for the sessions: called at the end of a join (request path). */
@@ -347,7 +347,7 @@ static void ba_alloc(void)
    USHORT i;
 
    for (i = 0; i < BA_N; i++)
-      if (!g_ba_buf_ok[i] && dma_get((USHORT)(BA_WIN * BA_SLOT), &g_ba_buf[i]) == 0)
+      if (!g_ba_buf_ok[i] && dma_big_alloc((ULONG)BA_WIN * BA_SLOT, 4096, &g_ba_buf[i]) == 0)
          g_ba_buf_ok[i] = 1;
 }
 
@@ -561,6 +561,7 @@ UCHAR  g_powersave;                                      /* PROTOCOL.INI POWERSA
 UCHAR  g_ax_gtk = 2;
 UCHAR  g_ax_ba = 1;
 UCHAR  g_ax_qos = 1;
+UCHAR  g_ax_mgmt = 1;                                   /* PROTOCOL.INI AX200MGMT: management frames keep an explicit legacy rate after association (Linux/OpenBSD) */
 UCHAR  g_ax_tlc = 1;                                   /* PROTOCOL.INI AX200TLC                                */
 UCHAR  g_rateadapt = 1;                                 /* PROTOCOL.INI RATEADAPT                               */
 static UCHAR  g_atx, g_atx_pend, g_atx_tok;
@@ -641,8 +642,14 @@ static void atx_tick(void)
       now = dd_ms();
       if (g_atx_next && (long)(now - g_atx_next) < 0)
          return;
-      if (hw_txagg_ok())
-         tx_addba_req();
+      if (hw_txagg_ok()) {
+         if (hw_txagg_in_hw()) {                        /* AX200/AX210 fw 77+: FW runs TX BA manager itself (TX_AMPDU_SETUP_IN_HW) */
+            g_atx = ATX_ON;
+            g_atx_ok++;
+            hw_txagg_offer(0, (USHORT)(g_addbawin ? g_addbawin : 64));
+         } else
+            tx_addba_req();
+      }
    }
 }
 
@@ -733,12 +740,14 @@ static int tx_assoc(net_t *n)
          g_frame[k - 28 + 6] = 0xFF;                   /* rx MCS 8-15                                        */
       if (g_j40)
          g_frame[k - 28 + 2] |= 0x42;                  /* supports 40 MHz, short GI 40                       */
+      if (g_j80)
+         g_frame[k - 28 + 2] |= 0x01;                  /* HT_CAP_LDPC_CODING (VHT-capable cards)             */
    }
-   if (g_j80) {                                        /* VHT capabilities: 80 MHz, short GI 80, A-MPDU 64 KB */
+   if (g_j80) {                                        /* VHT capabilities: 80 MHz, RX LDPC, SGI80, RX STBC 1SS, A-MPDU 1024 KB */
       UCHAR nss2 = (UCHAR)(g_hw_nss >= 2 && g_maxnss >= 2);
 
       g_frame[k++] = 191; g_frame[k++] = 12;
-      g_frame[k++] = 0x20; g_frame[k++] = 0; g_frame[k++] = 0x80; g_frame[k++] = 0x01;   /* info: 3895, SGI80, A-MPDU exp 3 */
+      g_frame[k++] = 0x30; g_frame[k++] = 0x01; g_frame[k++] = 0x80; g_frame[k++] = 0x03;   /* 3895, RXLDPC, SGI80, RXSTBC1, A-MPDU exp 7 */
       g_frame[k++] = (UCHAR)(nss2 ? 0xFA : 0xFE); g_frame[k++] = 0xFF;                 /* rx MCS 0-9 for 1 (2) streams */
       g_frame[k++] = 0; g_frame[k++] = 0;
       g_frame[k++] = (UCHAR)(nss2 ? 0xFA : 0xFE); g_frame[k++] = 0xFF;                 /* tx MCS map                    */
@@ -1219,6 +1228,53 @@ void sta_rx_frame(UCHAR FAR *f, USHORT len, UCHAR chan, short rssi, USHORT rxfla
       g_rx_drop[4]++;
       return;
    }
+   bi = (tid < 8 && !(f[4] & 1)) ? ba_find(tid) : -1;   /* unicast QoS data of a block-ack session: in order   */
+   {
+      USHORT plen = (USHORT)(len - hl);
+      UCHAR FAR *llc = f + hl;
+      USHORT is_eapol = (USHORT)(plen >= 8 && llc[0] == 0xAA && llc[1] == 0xAA && llc[2] == 0x03 &&
+                                 llc[3] == 0 && llc[4] == 0 && llc[5] == 0 && llc[6] == 0x88 && llc[7] == 0x8E);
+      USHORT sn = (USHORT)(get16(f + 22) >> 4);
+
+      /* Fast path: write in-order data frames directly into the stack's RX buffer (skip g_eth[] copy).
+       * MAC32 guarantees at least max_frame (1514) bytes: SNAP strips 6 (+6 net), 802.3 adds 2 (+14 net). */
+      if (!is_eapol && (g_open_net || g_ptk_on) &&
+          plen <= 1508 && (plen <= 1500 || (llc[0] == 0xAA && llc[1] == 0xAA && llc[2] == 0x03)) &&
+          (bi < 0 || (sn == g_ba[bi].head && !g_ba[bi].stored))) {
+         void *dh;
+         UCHAR FAR *d = ndis_rx_get(&dh);
+
+         if (!d) {
+            if (bi >= 0) {
+               g_ba[bi].head = (USHORT)((g_ba[bi].head + 1) & 0x0FFF);
+               g_ba_direct++;
+            }
+            g_rx_nobuf++;
+            return;
+         }
+         fmemcpy(d, f + 4, 6);
+         fmemcpy(d + 6, f + 16, 6);
+         {
+            USHORT n8023, n = llc_to_eth(llc, plen, d, &n8023);
+
+            if (!n) {
+               ndis_rx_free(dh);
+               g_rx_drop[6]++;
+               return;
+            }
+            g_rx_8023 += n8023;
+            elen = (USHORT)(n + 12);
+         }
+         if (bi >= 0) {
+            g_ba[bi].head = (USHORT)((g_ba[bi].head + 1) & 0x0FFF);
+            g_ba_direct++;
+         }
+         g_rx_ndis++;
+         ndis_rx_put(dh, elen);
+         (void)rssi;
+         return;
+      }
+   }
    fmemcpy((UCHAR FAR *)g_eth, f + 4, 6);              /* destination = address 1                           */
    fmemcpy((UCHAR FAR *)g_eth + 6, f + 16, 6);         /* source = address 3 (From-DS)                      */
    {
@@ -1231,7 +1287,6 @@ void sta_rx_frame(UCHAR FAR *f, USHORT len, UCHAR chan, short rssi, USHORT rxfla
       g_rx_8023 += n8023;
       elen = (USHORT)(n + 12);
    }
-   bi = (tid < 8 && !(f[4] & 1)) ? ba_find(tid) : -1;   /* unicast QoS data of a block-ack session: in order   */
    if (bi >= 0)
       ba_input((USHORT)bi, &g_ba[bi], (USHORT)(get16(f + 22) >> 4), (UCHAR FAR *)g_eth, elen);
    else

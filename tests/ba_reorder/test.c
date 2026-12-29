@@ -10,6 +10,7 @@ static ULONG now_ms;
 ULONG dd_ms(void) { return now_ms; }
 void fmemcpy(UCHAR *d, UCHAR *s, USHORT n) { memcpy(d, s, n); }
 int dma_get(USHORT size, DMA *d) { d->p = calloc(1, size); return 0; }
+int dma_big_alloc(ULONG size, USHORT align, DMA *d) { (void)align; d->p = calloc(1, size); return 0; }
 /* delivered frames: sn is carried in the payload */
 static int out[100000]; static int nout;
 static void rx_eth(UCHAR *eth, USHORT len) { out[nout++] = eth[14] | (eth[15] << 8); (void)len; }
@@ -55,7 +56,7 @@ int main(void) {
   for (n = 0; n < 200; n++) {
     int total = 600, order[600], ssn = (int)(rand() % 4096), lost[600], t;
     int pos[600];
-    start(0, 32, ssn); nout = 0; now_ms = 1000000;
+    start(0, (n & 1) ? 64 : 32, ssn); nout = 0; now_ms = 1000000;
     for (i = 0; i < total; i++) { order[i] = i; lost[i] = (rand() % 100) < 3; }
     /* a real AP cannot send beyond the window: displace each frame by 0..11 positions (sort by index + noise) */
     { int key[600]; for (i = 0; i < total; i++) key[i] = i * 16 + rand() % 12 * 16 + rand() % 16;

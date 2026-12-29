@@ -33,6 +33,7 @@ ULONG  g_mgmt_rate;                      /* rate_n_flags of management frames (l
 static UCHAR  g_basic_cck, g_basic_ofdm;        /* basic-rate bitmaps: CCK 1,2,5.5,11; OFDM 6..54           */
 static UCHAR  g_ap_rates_cck, g_ap_rates_ofdm;  /* every rate the AP supports                               */
 static UCHAR  g_ap_ht_sgi20, g_ap_ht_sgi40;
+static UCHAR  g_ap_ht_ldpc, g_ap_ht_stbc, g_ap_vht_ldpc, g_ap_vht_stbc;
 static rx_phy_info_t g_phy;
 static USHORT g_phy_ok;
 
@@ -70,6 +71,8 @@ static void scan_rates(UCHAR FAR *ie, USHORT len, UCHAR hi)
    int    k;
 
    g_basic_cck = g_basic_ofdm = g_ap_rates_cck = g_ap_rates_ofdm = 0;
+   g_ap_ht_sgi20 = g_ap_ht_sgi40 = g_ap_ht_ldpc = g_ap_ht_stbc = 0;
+   g_ap_vht_ldpc = g_ap_vht_stbc = 0;
    while ((USHORT)(pos + 2) <= len) {
       UCHAR id = ie[pos], l = ie[pos + 1];
 
@@ -90,8 +93,18 @@ static void scan_rates(UCHAR FAR *ie, USHORT len, UCHAR hi)
          }
       if (id == 45 && l >= 26)
       {
-         g_ap_ht_sgi20 = (UCHAR)((ie[pos + 2] & 0x20) != 0);
-         g_ap_ht_sgi40 = (UCHAR)((ie[pos + 2] & 0x40) != 0);
+         USHORT htc = get16(ie + pos + 2);
+
+         g_ap_ht_ldpc  = (UCHAR)((htc & 0x0001) != 0);
+         g_ap_ht_sgi20 = (UCHAR)((htc & 0x0020) != 0);
+         g_ap_ht_sgi40 = (UCHAR)((htc & 0x0040) != 0);
+         g_ap_ht_stbc  = (UCHAR)((htc & 0x0300) != 0);
+      }
+      if (id == 191 && l >= 12) {
+         ULONG vhtc = get32(ie + pos + 2);
+
+         g_ap_vht_ldpc = (UCHAR)((vhtc & 0x00000010UL) != 0);
+         g_ap_vht_stbc = (UCHAR)((vhtc & 0x00000700UL) != 0);
       }
       pos = (USHORT)(pos + 2 + l);
    }
@@ -252,8 +265,11 @@ static int add_sta(USHORT update)
       fmemcpy((UCHAR FAR *)c.addr, (UCHAR FAR *)g_jbssid, 6);
    c.add_modify = (UCHAR)(update ? 1 : 0);
    c.station_flags_msk = STA_FLG_FAT_EN_MSK | STA_FLG_MIMO_EN_MSK;
-   if (update)
+   if (update) {
       c.modify_mask = STA_MODIFY_QUEUES | STA_MODIFY_TID_DISABLE_TX;
+      if (g_jaid)
+         c.assoc_id = g_jaid;                      /* VHT PLCP partial AID (Linux mvm/sta.c)                 */
+   }
    c.tid_disable_tx = 0xFFFF;                      /* no transmit aggregation                                 */
    if (update && g_jht) {
       c.station_flags_msk |= STA_FLG_MAX_AGG_SIZE_MSK | STA_FLG_AGG_MPDU_DENS_MSK;
@@ -704,6 +720,15 @@ static int send_tlc(void)
    }
    c[4] = (UCHAR)(g_j80 ? 2 : (g_j40 ? 1 : 0));    /* max_ch_width                                              */
    c[6] = (UCHAR)((g_jht && two_streams()) ? 3 : 1);   /* chains A (and B)                                       */
+   {
+      USHORT fl = 0;
+
+      if (g_jht && two_streams() && (g_j80 ? g_ap_vht_stbc : g_ap_ht_stbc))
+         fl |= 0x0001;                             /* IWL_TLC_MNG_CFG_FLAGS_STBC_MSK                            */
+      if (g_jht && (g_ap_ht_ldpc || (g_j80 && g_ap_vht_ldpc)))
+         fl |= 0x0002;                             /* IWL_TLC_MNG_CFG_FLAGS_LDPC_MSK                            */
+      put16((UCHAR FAR *)c + 8, fl);
+   }
    mpdu = (USHORT)(g_jht ? (g_j80 ? 3895 : 3839) : 2304);
    {
       USHORT mo = (USHORT)(v4 ? 24 : 20), so = (USHORT)(v4 ? 7 : 22);
@@ -932,6 +957,8 @@ int hw_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx)
    if (pairwise) {
       fmemcpy((UCHAR FAR *)g_ptk, key, 16);
       g_pn_lo = 0;
+      if (IWL_IS_GEN2(g_cfg->family) && g_ax_tlc && g_assoc_on)
+         send_tlc();                               /* Linux iwl_mvm_sta_state_assoc_to_authorized: init TLC after PTK */
    }
    return 0;
 }
@@ -1023,11 +1050,12 @@ static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT 
       put16(s + 4, (USHORT)(hlen + blen));
       fl = protect ? 0UL : 2UL;                    /* ENCRYPT_DIS unless the hardware encrypts (it adds the CCMP header)  */
       if (mgmt) {
-         fl |= 4UL;                                /* HIGH_PRI: management frame (Linux iwl_mvm_set_tx_params) */
-         if (!g_assoc_on || !g_ax_tlc)
-            fl |= 1UL;                             /* CMD_RATE before TLC is configured (auth / assoc)        */
-         else
-            rate = 0UL;                            /* let firmware TLC pick rate/retries once associated      */
+         if (!g_assoc_on || !g_ax_tlc || g_ax_mgmt)
+            fl |= 1UL;                             /* CMD_RATE: explicit legacy rate (Linux iwl_mvm_use_host_rate / OpenBSD iwx_tx_fill_cmd) */
+         else {
+            fl |= 4UL;                             /* HIGH_PRI when firmware picks rate                       */
+            rate = 0UL;
+         }
       } else if (g_ax_tlc) {
          if (!protect)
             fl |= 4UL;                             /* HIGH_PRI: EAPOL handshake frames                        */
@@ -1061,7 +1089,7 @@ static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT 
       g_txlog[g_txlog_n & 15][0] = (USHORT)((idx << 8) | hdr[0]);   /* TXLOG: ring index, frame control, length, kind */
       g_txlog[g_txlog_n & 15][1] = (USHORT)(hlen + blen);
       g_txlog_n++;
-      return iwl_txq_kick(qi, idx, cmdlen, blen, (USHORT)(hlen + blen + 4 + (protect ? 16 : 0)), 1);
+      return iwl_txq_kick(qi, idx, cmdlen, blen, (USHORT)(hlen + blen), 1);
    }
    cmdlen = (USHORT)(4 + sizeof(tx_cmd_t) + hlen + pad);
    fmemset(s, 0, cmdlen);
@@ -1138,17 +1166,31 @@ UCHAR g_ba_dump[48], g_txr_dump[48];
 USHORT g_rxrate[3][3];                           /* received frames by kind (beacon/probe response, unicast to others, rest) and modulation (CCK, OFDM, HT) */
 USHORT g_txrlog[16][4], g_txrlog_n;                /* non-GEN2: per TX response: status, failure_frame/rts, media time, the word before the status */
 
+USHORT g_tlc_n;
+ULONG  g_tlc_flags, g_tlc_rate, g_tlc_amsdu, g_tlc_tid;
+
+void iwl22_tlc_notif(UCHAR FAR *p, USHORT len)
+{
+   if (len < 20)
+      return;
+   g_tlc_n++;
+   g_tlc_flags = get32(p + 4);
+   g_tlc_rate  = get32(p + 8);
+   g_tlc_amsdu = get32(p + 12);
+   g_tlc_tid   = get32(p + 16);
+}
+
 void iwl22_ba_notif(UCHAR FAR *p, USHORT len)
 {
-   USHORT tc, rc, o;
+   extern USHORT g_txa_ba;
+   USHORT tc, o, qn = (USHORT)(g_aq_n ? g_aq_n : DQ_N);
 
    g_ba22_n++;
    fmemcpy((UCHAR FAR *)g_ba_dump, p, len < 48 ? len : 48);
    if (len < 32)
       return;
    tc = get16(p + 28);
-   rc = get16(p + 30);
-   o = (USHORT)(32 + rc * 4);                      /* ra_tid entries: q_num, tid, ssn (4 bytes each), then the tfd entries (8 bytes each) */
+   o = 32;                                         /* COMPRESSED_BA_RES v4 (Linux fw/api/tx.h): tfd[] starts at offset 32 (ra_tid follows it) */
    if ((ULONG)o + (ULONG)tc * 8UL > (ULONG)len)
       return;
    if (iwl_txq_present(QI_AGG) && iwl_txq_qid(QI_AGG) != 0xFFFF) {   /* the aggregation queue: free what the block ack covers */
@@ -1156,8 +1198,10 @@ void iwl22_ba_notif(UCHAR FAR *p, USHORT len)
 
       if (!rt_lock_acquire(&g_hwtxlk, (USHORT)(rt_cpu_id() + 1))) {
          while (tc--) {
-            if (get16(p + o) == iwl_txq_qid(QI_AGG))
-               iwl_txq_reclaim_to(QI_AGG, (USHORT)(get16(p + o + 2) & (DQ_N - 1)));
+            if (get16(p + o) == iwl_txq_qid(QI_AGG)) {
+               iwl_txq_reclaim_to(QI_AGG, (USHORT)(get16(p + o + 2) & (qn - 1)));
+               g_txa_ba++;
+            }
             o = (USHORT)(o + 8);
          }
          rt_lock_release(&g_hwtxlk);
@@ -1173,12 +1217,21 @@ void iwl_tx_done(UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
    if (len < stoff + 4)
       return;
    if (IWL_IS_GEN2(g_cfg->family)) {               /* new TX API: the response carries the ring index up to which the frames are done (SSN); an A-MPDU is released by its block ack */
+      extern USHORT g_txa_resp1, g_txa_ampdu_resp, g_txa_ampdu_frames;
+      USHORT aggq = (USHORT)(iwl_txq_present(QI_AGG) && (USHORT)(qid & 0x7F) == iwl_txq_qid(QI_AGG));
+
       if (g_addba_tx_pend && (USHORT)(qid & 0x7F) == g_addba_tx_qid && (USHORT)idx == g_addba_tx_idx) {
          fmemcpy((UCHAR FAR *)g_addba_txr, p, len < 48 ? len : 48);
          g_addba_txr_n++;
          g_addba_tx_pend = 0;
       }
       fmemcpy((UCHAR FAR *)g_txr_dump, p, len < 48 ? len : 48);
+      if (aggq && p[0] > 1) {
+         g_tx_last_rate = get32(p + 4);
+         g_txa_ampdu_resp++;
+         g_txa_ampdu_frames = (USHORT)(g_txa_ampdu_frames + p[0]);
+         return;
+      }
       st = (USHORT)(get16(p + stoff) & TX_STATUS_MSK);
       g_tx_last_st = get16(p + stoff);
       g_tx_last_rate = get32(p + 4);
@@ -1190,9 +1243,12 @@ void iwl_tx_done(UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
          g_tx_fail++;
       if (p[0] == 1 && len >= (USHORT)(stoff + 8)) {
          USHORT fl = rt_irq_save();
+         USHORT qn = (USHORT)((aggq && g_aq_n) ? g_aq_n : DQ_N);
 
          if (!rt_lock_acquire(&g_hwtxlk, (USHORT)(rt_cpu_id() + 1))) {
-            iwl_txq_reclaim_to((USHORT)((iwl_txq_present(QI_AGG) && qid == iwl_txq_qid(QI_AGG)) ? QI_AGG : QI_BE), (USHORT)(get32(p + stoff + 4) & (DQ_N - 1)));
+            iwl_txq_reclaim_to((USHORT)(aggq ? QI_AGG : QI_BE), (USHORT)(get32(p + stoff + 4) & (qn - 1)));
+            if (aggq)
+               g_txa_resp1++;
             rt_lock_release(&g_hwtxlk);
          }
          rt_irq_restore(fl);
@@ -1275,6 +1331,10 @@ static USHORT rx_hdrlen(UCHAR FAR *f)
 UCHAR g_rxd[2][72];                              /* the first bad (0) and good (1) multi-queue descriptor + frame start */
 UCHAR g_rxd_set[2];
 
+/* Rate of the received data frames (firmware rate_n_flags v2 at byte 28 of the descriptor, 9000 / AX200 layout):
+ * g_rxm[modulation 0 CCK, 1 OFDM, 2 HT, 3 VHT, 4 HE][streams 1, 2][mcs 0..11]; and the retry bit / A-MPDU share. */
+ULONG  g_rxm[5][2][12], g_rxd_n, g_rxd_retry, g_rxd_ampdu;
+
 void iwl_rx_mpdu_mq(UCHAR FAR *p, USHORT len)
 {
    USHORT dsz = (USHORT)(IWL_IS_AX210(g_cfg->family) ? 64 : 48);
@@ -1339,6 +1399,18 @@ void iwl_rx_mpdu_mq(UCHAR FAR *p, USHORT len)
       fl |= RXF_DECRYPTED;
       if (g_rx_lnf & 0x04000000UL)                 /* FH_RSCSR_RADA_EN: the hardware removed the MIC (Linux RX_FLAG_MIC_STRIPPED) */
          fl |= RXF_MIC_STRIPPED;
+   }
+   if (!IWL_IS_AX210(g_cfg->family) && (f[0] & 0x0C) == 0x08 && !(f[4] & 1)) {   /* unicast data frame */
+      ULONG rf = get32(p + 28);
+      USHORT md = (USHORT)((rf >> 8) & 7), mc = (USHORT)(rf & 0x0F);
+
+      g_rxd_n++;
+      if (f[1] & 0x08)
+         g_rxd_retry++;
+      if (get16(p + 5) & 0x20)                      /* phy_info (packed descriptor: byte 5) IWL_RX_MPDU_PHY_AMPDU */
+         g_rxd_ampdu++;
+      if (md < 5 && mc < 12)
+         g_rxm[md][(rf >> 4) & 1][mc]++;
    }
    if (IWL_IS_AX210(g_cfg->family)) {
       a = p[40];
