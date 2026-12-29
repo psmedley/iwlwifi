@@ -1277,7 +1277,7 @@ UCHAR g_rxd_set[2];
 
 /* Rate of the received data frames (firmware rate_n_flags v2 at byte 28 of the descriptor, 9000 / AX200 layout):
  * g_rxm[modulation 0 CCK, 1 OFDM, 2 HT, 3 VHT, 4 HE][streams 1, 2][mcs 0..11]; and the retry bit / A-MPDU share. */
-USHORT g_rxm[5][2][12], g_rxd_n, g_rxd_retry, g_rxd_ampdu;
+ULONG  g_rxm[5][2][12], g_rxd_n, g_rxd_retry, g_rxd_ampdu;
 
 void iwl_rx_mpdu_mq(UCHAR FAR *p, USHORT len)
 {
@@ -1351,7 +1351,7 @@ void iwl_rx_mpdu_mq(UCHAR FAR *p, USHORT len)
       g_rxd_n++;
       if (f[1] & 0x08)
          g_rxd_retry++;
-      if (get16(p + 6) & 0x20)                      /* phy_info IWL_RX_MPDU_PHY_AMPDU */
+      if (get16(p + 5) & 0x20)                      /* phy_info (packed descriptor: byte 5) IWL_RX_MPDU_PHY_AMPDU */
          g_rxd_ampdu++;
       if (md < 5 && mc < 12)
          g_rxm[md][(rf >> 4) & 1][mc]++;
