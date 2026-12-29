@@ -81,7 +81,8 @@ static ULONG           g_irq_t;
 extern USHORT g_tx_ok, g_tx_fail, g_txrlog_n;
 USHORT g_txwait_slow;                                   /* defer passes that found the TX queue still full */
 static USHORT          g_txwait_mark;
-static USHORT txdone_mark(void) { return (USHORT)(g_tx_ok + g_tx_fail + g_txrlog_n); }
+extern USHORT g_txa_ba, g_txa_ampdu_resp, g_txa_resp1;                 /* aggregated transmit: completions arrive as block-ack notifications / A-MPDU responses, not in g_tx_ok */
+static USHORT txdone_mark(void) { return (USHORT)(g_tx_ok + g_tx_fail + g_txrlog_n + g_txa_ba + g_txa_ampdu_resp + g_txa_resp1); }
 static USHORT          g_opened, g_dfr, g_redo, g_linkpend, g_link_up, g_link_known, g_txwait;
 #define M32_RXMAX  256
 static USHORT          g_rxpend, g_in_deliver;
