@@ -1503,12 +1503,17 @@ int iwl_cmd_status(USHORT id, UCHAR FAR *d, USHORT len, ULONG FAR *status)
 }
 
 /* ---- data transmit -------------------------------------------------------------------------------------- */
+static USHORT gen2_qn(USHORT qi)
+{
+   return (USHORT)((qi == QI_AGG && g_aq_n) ? g_aq_n : DQ_N);
+}
+
 /* A free slot on the data queue qi (QI_BE or QI_AGG): the caller builds { cmd header, tx command, 802.11 header,
  * pad } at the start and the payload at offset 256, then calls iwl_txq_kick. */
 UCHAR FAR *iwl_txq_slot(USHORT qi, USHORT *idx, ULONG *phys)
 {
    txq_t *q = &g_txq[qi];
-   USHORT s;
+   USHORT s, qn = gen2_qn(qi);
 
    if (IWL_IS_GEN2(g_cfg->family) && q->queued >= TX_SLOTS - 8) {   /* a slot whose release never came (aggregated frames): free it after a quarter of a second */
       USHORT now = (USHORT)dd_ms();
@@ -1516,7 +1521,7 @@ UCHAR FAR *iwl_txq_slot(USHORT qi, USHORT *idx, ULONG *phys)
       while (q->queued && q->busy[q->tail & (TX_SLOTS - 1)] && (USHORT)(now - q->stamp[q->tail & (TX_SLOTS - 1)]) > 250) {
          q->busy[q->tail & (TX_SLOTS - 1)] = 0;
          q->queued--;
-         q->tail = (USHORT)((q->tail + 1) & (DQ_N - 1));
+         q->tail = (USHORT)((q->tail + 1) & (qn - 1));
       }
    }
    if (!g_trans_on || !q->ok || !q->nslot || q->qid == 0xFFFF || q->queued >= TX_SLOTS - 1)
@@ -1540,14 +1545,15 @@ int iwl_txq_kick_sta(USHORT qi, USHORT idx, USHORT cmdlen, USHORT paylen, USHORT
    static ULONG  a[3];
    static USHORT n[3];
 
-   if (IWL_IS_GEN2(g_cfg->family)) {              /* gen2/gen3: TFH ring of 32/64, doorbell with the queue id in bits 16 and up */
+   if (IWL_IS_GEN2(g_cfg->family)) {              /* gen2/gen3: TFH ring of 32/64/256, doorbell with the queue id in bits 16 and up */
       USHORT wmsk = (USHORT)(IWL_IS_AX210(g_cfg->family) ? 0xFFFFU : 0xFFU);
+      USHORT qn = gen2_qn(qi);
 
       iwl22_data_tfd((USHORT)(qi == QI_AGG), idx, q->wp, ph, cmdlen, paylen, totlen);
       q->busy[s] = 1;
       q->stamp[s] = (USHORT)dd_ms();
       q->queued++;
-      q->cur = (USHORT)((q->cur + 1) & (DQ_N - 1));
+      q->cur = (USHORT)((q->cur + 1) & (qn - 1));
       q->wp = (USHORT)((q->wp + 1) & wmsk);
       iwl_wr(HBUS_TARG_WRPTR, (ULONG)q->wp | ((ULONG)q->qid << 16));
       return 0;
@@ -1592,7 +1598,7 @@ void iwl_txq_reset(USHORT qi, USHORT idx)
 void iwl_txq_reclaim_to(USHORT qi, USHORT idx)
 {
    txq_t *q = &g_txq[qi];
-   USHORT msk = (USHORT)(IWL_IS_GEN2(g_cfg->family) ? (DQ_N - 1) : (TFD_QUEUE_SIZE_MAX - 1));
+   USHORT msk = (USHORT)(IWL_IS_GEN2(g_cfg->family) ? (gen2_qn(qi) - 1) : (TFD_QUEUE_SIZE_MAX - 1));
    USHORT n = (USHORT)((idx - q->tail) & msk);
 
    if (n > q->queued)
@@ -1620,7 +1626,7 @@ int iwl22_aggq_answer(UCHAR FAR *p, USHORT len)
    w = (USHORT)(get16(p + 4) & (IWL_IS_AX210(g_cfg->family) ? 0xFFFFU : 0xFFU));
    q->qid = get16(p);
    q->wp = w;
-   q->cur = q->tail = (USHORT)(w & (DQ_N - 1));
+   q->cur = q->tail = (USHORT)(w & (gen2_qn(QI_AGG) - 1));
    q->queued = 0;
    fmemset((UCHAR FAR *)q->busy, 0, TX_SLOTS);
    return 0;

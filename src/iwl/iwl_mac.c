@@ -33,6 +33,7 @@ ULONG  g_mgmt_rate;                      /* rate_n_flags of management frames (l
 static UCHAR  g_basic_cck, g_basic_ofdm;        /* basic-rate bitmaps: CCK 1,2,5.5,11; OFDM 6..54           */
 static UCHAR  g_ap_rates_cck, g_ap_rates_ofdm;  /* every rate the AP supports                               */
 static UCHAR  g_ap_ht_sgi20, g_ap_ht_sgi40;
+static UCHAR  g_ap_ht_ldpc, g_ap_ht_stbc, g_ap_vht_ldpc, g_ap_vht_stbc;
 static rx_phy_info_t g_phy;
 static USHORT g_phy_ok;
 
@@ -70,6 +71,8 @@ static void scan_rates(UCHAR FAR *ie, USHORT len, UCHAR hi)
    int    k;
 
    g_basic_cck = g_basic_ofdm = g_ap_rates_cck = g_ap_rates_ofdm = 0;
+   g_ap_ht_sgi20 = g_ap_ht_sgi40 = g_ap_ht_ldpc = g_ap_ht_stbc = 0;
+   g_ap_vht_ldpc = g_ap_vht_stbc = 0;
    while ((USHORT)(pos + 2) <= len) {
       UCHAR id = ie[pos], l = ie[pos + 1];
 
@@ -90,8 +93,18 @@ static void scan_rates(UCHAR FAR *ie, USHORT len, UCHAR hi)
          }
       if (id == 45 && l >= 26)
       {
-         g_ap_ht_sgi20 = (UCHAR)((ie[pos + 2] & 0x20) != 0);
-         g_ap_ht_sgi40 = (UCHAR)((ie[pos + 2] & 0x40) != 0);
+         USHORT htc = get16(ie + pos + 2);
+
+         g_ap_ht_ldpc  = (UCHAR)((htc & 0x0001) != 0);
+         g_ap_ht_sgi20 = (UCHAR)((htc & 0x0020) != 0);
+         g_ap_ht_sgi40 = (UCHAR)((htc & 0x0040) != 0);
+         g_ap_ht_stbc  = (UCHAR)((htc & 0x0300) != 0);
+      }
+      if (id == 191 && l >= 12) {
+         ULONG vhtc = get32(ie + pos + 2);
+
+         g_ap_vht_ldpc = (UCHAR)((vhtc & 0x00000010UL) != 0);
+         g_ap_vht_stbc = (UCHAR)((vhtc & 0x00000700UL) != 0);
       }
       pos = (USHORT)(pos + 2 + l);
    }
@@ -252,8 +265,11 @@ static int add_sta(USHORT update)
       fmemcpy((UCHAR FAR *)c.addr, (UCHAR FAR *)g_jbssid, 6);
    c.add_modify = (UCHAR)(update ? 1 : 0);
    c.station_flags_msk = STA_FLG_FAT_EN_MSK | STA_FLG_MIMO_EN_MSK;
-   if (update)
+   if (update) {
       c.modify_mask = STA_MODIFY_QUEUES | STA_MODIFY_TID_DISABLE_TX;
+      if (g_jaid)
+         c.assoc_id = g_jaid;                      /* VHT PLCP partial AID (Linux mvm/sta.c)                 */
+   }
    c.tid_disable_tx = 0xFFFF;                      /* no transmit aggregation                                 */
    if (update && g_jht) {
       c.station_flags_msk |= STA_FLG_MAX_AGG_SIZE_MSK | STA_FLG_AGG_MPDU_DENS_MSK;
@@ -704,6 +720,15 @@ static int send_tlc(void)
    }
    c[4] = (UCHAR)(g_j80 ? 2 : (g_j40 ? 1 : 0));    /* max_ch_width                                              */
    c[6] = (UCHAR)((g_jht && two_streams()) ? 3 : 1);   /* chains A (and B)                                       */
+   {
+      USHORT fl = 0;
+
+      if (g_jht && two_streams() && (g_j80 ? g_ap_vht_stbc : g_ap_ht_stbc))
+         fl |= 0x0001;                             /* IWL_TLC_MNG_CFG_FLAGS_STBC_MSK                            */
+      if (g_jht && (g_ap_ht_ldpc || (g_j80 && g_ap_vht_ldpc)))
+         fl |= 0x0002;                             /* IWL_TLC_MNG_CFG_FLAGS_LDPC_MSK                            */
+      put16((UCHAR FAR *)c + 8, fl);
+   }
    mpdu = (USHORT)(g_jht ? (g_j80 ? 3895 : 3839) : 2304);
    {
       USHORT mo = (USHORT)(v4 ? 24 : 20), so = (USHORT)(v4 ? 7 : 22);
@@ -932,6 +957,8 @@ int hw_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx)
    if (pairwise) {
       fmemcpy((UCHAR FAR *)g_ptk, key, 16);
       g_pn_lo = 0;
+      if (IWL_IS_GEN2(g_cfg->family) && g_ax_tlc && g_assoc_on)
+         send_tlc();                               /* Linux iwl_mvm_sta_state_assoc_to_authorized: init TLC after PTK */
    }
    return 0;
 }
@@ -1062,7 +1089,7 @@ static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT 
       g_txlog[g_txlog_n & 15][0] = (USHORT)((idx << 8) | hdr[0]);   /* TXLOG: ring index, frame control, length, kind */
       g_txlog[g_txlog_n & 15][1] = (USHORT)(hlen + blen);
       g_txlog_n++;
-      return iwl_txq_kick(qi, idx, cmdlen, blen, (USHORT)(hlen + blen + 4 + (protect ? 16 : 0)), 1);
+      return iwl_txq_kick(qi, idx, cmdlen, blen, (USHORT)(hlen + blen), 1);
    }
    cmdlen = (USHORT)(4 + sizeof(tx_cmd_t) + hlen + pad);
    fmemset(s, 0, cmdlen);
@@ -1139,10 +1166,24 @@ UCHAR g_ba_dump[48], g_txr_dump[48];
 USHORT g_rxrate[3][3];                           /* received frames by kind (beacon/probe response, unicast to others, rest) and modulation (CCK, OFDM, HT) */
 USHORT g_txrlog[16][4], g_txrlog_n;                /* non-GEN2: per TX response: status, failure_frame/rts, media time, the word before the status */
 
+USHORT g_tlc_n;
+ULONG  g_tlc_flags, g_tlc_rate, g_tlc_amsdu, g_tlc_tid;
+
+void iwl22_tlc_notif(UCHAR FAR *p, USHORT len)
+{
+   if (len < 20)
+      return;
+   g_tlc_n++;
+   g_tlc_flags = get32(p + 4);
+   g_tlc_rate  = get32(p + 8);
+   g_tlc_amsdu = get32(p + 12);
+   g_tlc_tid   = get32(p + 16);
+}
+
 void iwl22_ba_notif(UCHAR FAR *p, USHORT len)
 {
    extern USHORT g_txa_ba;
-   USHORT tc, o;
+   USHORT tc, o, qn = (USHORT)(g_aq_n ? g_aq_n : DQ_N);
 
    g_ba22_n++;
    fmemcpy((UCHAR FAR *)g_ba_dump, p, len < 48 ? len : 48);
@@ -1158,7 +1199,7 @@ void iwl22_ba_notif(UCHAR FAR *p, USHORT len)
       if (!rt_lock_acquire(&g_hwtxlk, (USHORT)(rt_cpu_id() + 1))) {
          while (tc--) {
             if (get16(p + o) == iwl_txq_qid(QI_AGG)) {
-               iwl_txq_reclaim_to(QI_AGG, (USHORT)(get16(p + o + 2) & (DQ_N - 1)));
+               iwl_txq_reclaim_to(QI_AGG, (USHORT)(get16(p + o + 2) & (qn - 1)));
                g_txa_ba++;
             }
             o = (USHORT)(o + 8);
@@ -1202,9 +1243,10 @@ void iwl_tx_done(UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
          g_tx_fail++;
       if (p[0] == 1 && len >= (USHORT)(stoff + 8)) {
          USHORT fl = rt_irq_save();
+         USHORT qn = (USHORT)((aggq && g_aq_n) ? g_aq_n : DQ_N);
 
          if (!rt_lock_acquire(&g_hwtxlk, (USHORT)(rt_cpu_id() + 1))) {
-            iwl_txq_reclaim_to((USHORT)(aggq ? QI_AGG : QI_BE), (USHORT)(get32(p + stoff + 4) & (DQ_N - 1)));
+            iwl_txq_reclaim_to((USHORT)(aggq ? QI_AGG : QI_BE), (USHORT)(get32(p + stoff + 4) & (qn - 1)));
             if (aggq)
                g_txa_resp1++;
             rt_lock_release(&g_hwtxlk);

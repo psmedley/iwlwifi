@@ -50,9 +50,18 @@ static void put64(UCHAR FAR *p, ULONG v)
    put32(p + 4, 0UL);                           /* all DMA memory is below 4 GB                             */
 }
 
+static DMA g_dring, g_dbc;                      /* the data queue's descriptor ring (32/64 TFDs) and byte-count table */
+USHORT g_dq_n = 32;                             /* the ring size: 32/64                                    */
+USHORT g_aq_n;                                  /* TID 0 aggregation queue ring size (256 TFDs when pre-allocated, else g_dq_n) */
+static USHORT g_dq_ok, g_dq_qid;
+static DMA g_aring, g_abc;                      /* the aggregation queue's ring (256 TFDs = 64 KB) and byte-count table */
+static USHORT g_aq_ok;
+
 int iwl22_alloc(void)
 {
    USHORT csz = (USHORT)(IWL_IS_AX210(g_cfg->family) ? sizeof(context_info_gen3_t) : CTX_SIZE);
+   USHORT bc_sz = (USHORT)(IWL_IS_AX210(g_cfg->family) ? 2048U : 640U);
+   USHORT bc_al = (USHORT)(IWL_IS_AX210(g_cfg->family) ? 128U : 64U);
 
    if (dma_get_al(csz, 4096, &g_ctx) || dma_get_al(CQ_N * TFH_SIZE, 256, &g_cring))
       return -1;
@@ -60,6 +69,17 @@ int iwl22_alloc(void)
       if (dma_get_al((USHORT)sizeof(prph_scratch_t), 4096, &g_pscr) ||
           dma_get_al(4096, 4096, &g_pinfo))
          return -1;
+   }
+   /* Pre-allocate 256-TFD (64 KB) TID 0 aggregation ring at task time (Linux IWL_DEFAULT_QUEUE_SIZE = 256,
+    * OpenBSD IWX_TX_RING_COUNT = 256, cb_size = 5) so FW TX BA manager has a full-size ring. */
+   if (g_cmdver[CV_SCD] && !g_aq_ok) {
+      if (dma_big_alloc(256UL * TFH_SIZE, 4096, &g_aring) == 0) {
+         if (dma_get_al(bc_sz, bc_al, &g_abc) == 0) {
+            g_aq_n = 256;
+            g_aq_ok = 1;
+         } else
+            dma_big_free(&g_aring);
+      }
    }
    return 0;
 }
@@ -457,11 +477,6 @@ void iwl22_post(USHORT idx, ULONG phys, USHORT len)
  * supplies a ring of TFH descriptors and a byte-count table; the answer is the queue number and its first write pointer. */
 USHORT g_q22_last, g_q22_wptr, g_q22_fail;
 ULONG  g_q22_ring, g_q22_bc;
-static DMA g_dring, g_dbc;                      /* the data queue's descriptor ring (32 TFDs) and byte-count table */
-USHORT g_dq_n = 32;                             /* the ring size: 32 works; 128 made the firmware crash at the first wrap (entry 127 -> 0), see docs/TESTING.md */
-static USHORT g_dq_ok, g_dq_qid;
-static DMA g_aring, g_abc;                      /* the aggregation queue's ring and byte-count table (same size as the data queue's) */
-static USHORT g_aq_ok;
 
 int iwl22_txq_alloc(UCHAR sta_id, UCHAR tid, USHORT size, USHORT FAR *qid)
 {
@@ -528,23 +543,29 @@ int iwl22_txq_alloc(UCHAR sta_id, UCHAR tid, USHORT size, USHORT FAR *qid)
 int iwl22_aggq_cfg(void)
 {
    static UCHAR cfg[36];
-   USHORT size = g_dq_n;
+   USHORT size, i;
+   ULONG  cb;
    USHORT bc_sz = (USHORT)(IWL_IS_AX210(g_cfg->family) ? 2048U : 640U);
    USHORT bc_al = (USHORT)(IWL_IS_AX210(g_cfg->family) ? 128U : 64U);
 
    if (!g_cmdver[CV_SCD])
       return -1;
    if (!g_aq_ok) {
+      size = g_dq_n;
       if (dma_get_al((USHORT)(size * TFH_SIZE), 256, &g_aring) || dma_get_al(bc_sz, bc_al, &g_abc))
          return -1;
+      g_aq_n = size;
       g_aq_ok = 1;
    }
-   fmemset(DPTR(g_aring), 0, (USHORT)(size * TFH_SIZE));
+   size = g_aq_n;
+   for (i = 0; i < size; i++)                   /* avoid 16-bit USHORT overflow when size == 256 (65536 bytes) */
+      fmemset(DPTR(g_aring) + (ULONG)i * TFH_SIZE, 0, TFH_SIZE);
    fmemset(DPTR(g_abc), 0, bc_sz);
    fmemset((UCHAR FAR *)cfg, 0, sizeof(cfg));
+   cb = (ULONG)(size == 256 ? 5 : (size == 128 ? 4 : (size == 64 ? 3 : 2)));   /* log2(size) - 3 */
    put32((UCHAR FAR *)cfg + 4, 1UL << STATION_ID);          /* sta_mask                                               */
    cfg[8] = 0;                                               /* TID 0                                                  */
-   put32((UCHAR FAR *)cfg + 16, (ULONG)(size == 32 ? 2 : (size == 64 ? 3 : 4)));   /* log2(size) - 3 */
+   put32((UCHAR FAR *)cfg + 16, cb);
    put64((UCHAR FAR *)cfg + 20, g_abc.phys);
    put64((UCHAR FAR *)cfg + 28, g_aring.phys);
    return iwl_cmd_async(WIDE_ID(DATA_PATH_GROUP, 0x17), (UCHAR FAR *)cfg, 36);
@@ -563,14 +584,16 @@ void iwl22_txq_free(UCHAR sta_id, UCHAR tid)
 
 /* A data frame in the data queue's ring: three transfer buffers (the first 20 bytes of the command, the rest of the command
  * and the 802.11 header, the payload at ph + 256), and its entry in the byte-count table (frame length in dwords, indexed
- * by write pointer modulo 256 with 64-entry wrap mirror, matching Linux iwl_pcie_gen2_update_byte_tbl). */
+ * by ring slot idx & (qn - 1), matching Linux iwl_pcie_gen2_update_byte_tbl + iwl_txq_get_cmd_index). */
 void iwl22_data_tfd(USHORT agg, USHORT idx, USHORT wp, ULONG ph, USHORT cmdlen, USHORT paylen, USHORT totlen)
 {
-   UCHAR FAR *t = DPTR(agg ? g_aring : g_dring) + (idx & (DQ_N - 1)) * TFH_SIZE;
+   USHORT qn = (USHORT)((agg && g_aq_n) ? g_aq_n : DQ_N);
+   USHORT ridx = (USHORT)(idx & (qn - 1));
+   UCHAR FAR *t = DPTR(agg ? g_aring : g_dring) + (ULONG)ridx * TFH_SIZE;
    UCHAR FAR *bc = DPTR(agg ? g_abc : g_dbc);
    USHORT dw = (USHORT)(((totlen + 3) >> 2) & 0x0FFFU);
-   USHORT bidx = (USHORT)(wp & 0xFFU);
 
+   (void)wp;
    fmemset(t, 0, TFH_SIZE);
    put16(t + 2, 20);
    put64(t + 4, ph);
@@ -583,12 +606,12 @@ void iwl22_data_tfd(USHORT agg, USHORT idx, USHORT wp, ULONG ph, USHORT cmdlen, 
    } else
       put16(t, 2);
    if (IWL_IS_AX210(g_cfg->family)) {
-      /* AX210 gen3: byte count in BYTES (bits 13:0) + fetch chunks (0 for <= 3 TBs) at index idx & (DQ_N - 1) */
-      put16(bc + (idx & (DQ_N - 1)) * 2, (USHORT)(totlen & 0x3FFFU));
+      /* AX210 gen3: byte count in BYTES (bits 13:0) + fetch chunks (0 for <= 3 TBs) at index ridx */
+      put16(bc + (ULONG)ridx * 2, (USHORT)(totlen & 0x3FFFU));
    } else {
-      put16(bc + bidx * 2, dw);
-      if (bidx < TFD_QUEUE_SIZE_BC_DUP)
-         put16(bc + (bidx + TFD_QUEUE_SIZE_MAX) * 2, dw);
+      put16(bc + (ULONG)ridx * 2, dw);
+      if (qn == TFD_QUEUE_SIZE_MAX && ridx < TFD_QUEUE_SIZE_BC_DUP)
+         put16(bc + (ULONG)(ridx + TFD_QUEUE_SIZE_MAX) * 2, dw);
    }
 }
 
@@ -601,5 +624,5 @@ void iwl22_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), 
       ps(","); ph(g_sku_id[2], 8); ps(" pnvm="); ph(g_pnvm_ver, 8); ps(" sz="); ph(g_pnvm_size, 6);
       ps(" fail="); ph(g_pnvm_fail, 2); ps(" iml="); ph(g_fw.iml_len, 4); nl();
    }
-   ps("TXQ22 last="); ph(g_q22_last, 2); ps(" wptr="); ph(g_q22_wptr, 4); ps(" ring="); ph(g_q22_ring, 8); ps(" entries="); ph(g_dq_n, 3); ps(" fail="); ph(g_q22_fail, 2); nl();
+   ps("TXQ22 last="); ph(g_q22_last, 2); ps(" wptr="); ph(g_q22_wptr, 4); ps(" ring="); ph(g_q22_ring, 8); ps(" entries="); ph(g_dq_n, 3); ps(" aq="); ph(g_aq_n, 3); ps(" fail="); ph(g_q22_fail, 2); nl();
 }

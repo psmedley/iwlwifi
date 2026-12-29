@@ -275,7 +275,7 @@ extern char *g_devname;
 #define FRAME_LIMIT             64
 
 #define DQ_N                    g_dq_n          /* AX200: entries of the data queue's ring (128, 64 or 32 as memory allows; the 32 buffers are reused: TX_SLOTS divides it) */
-extern USHORT g_dq_n;
+extern USHORT g_dq_n, g_aq_n;
 #define TX_SLOTS_MAX            64              /* the most data frames in flight (arrays)                                       */
 #define TX_SLOTS                g_txs           /* data frames in flight: 32, and 64 on the AX200 (a divisor of the 256-entry ring)  */
 extern USHORT g_txs;
@@ -563,8 +563,8 @@ typedef struct {
    UCHAR  sp_length, uapsd_acs;
 } add_sta_cmd_t;
 #define ADD_STA_CMD_V7_SIZE     44
-#define STA_FLG_MAX_AGG_SIZE_MSK 0x00380000UL
-#define STA_FLG_AGG_MPDU_DENS_MSK 0x01C00000UL
+#define STA_FLG_MAX_AGG_SIZE_MSK 0x00780000UL   /* 0xF << 19 (Linux fw/api/sta.h, OpenBSD if_iwxreg.h)     */
+#define STA_FLG_AGG_MPDU_DENS_MSK 0x03800000UL  /* 0x7 << 23                                              */
 #define STA_FLG_FAT_EN_MSK      0x0C000000UL
 #define STA_FLG_MIMO_EN_MSK     0x30000000UL
 #define STA_FLG_MIMO_EN_MIMO2   0x10000000UL
@@ -1069,6 +1069,9 @@ void   iwl_te_notif(UCHAR FAR *p, USHORT len);
 void   iwl_mac_reset(void);
 ULONG  rs_rate(void);
 void   iwl22_ba_notif(UCHAR FAR *p, USHORT len);
+void   iwl22_tlc_notif(UCHAR FAR *p, USHORT len);
+extern USHORT g_tlc_n;
+extern ULONG  g_tlc_flags, g_tlc_rate, g_tlc_amsdu, g_tlc_tid;
 int    hw_ax200_reset(void);
 extern UCHAR g_phy_on;
 extern USHORT g_tx_ok, g_tx_fail, g_rx_mpdu, g_rx_crc, g_rx_decfail;

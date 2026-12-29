@@ -394,6 +394,9 @@ void iwl_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
    case WIDE_ID(REGULATORY_AND_NVM_GROUP, CMD_PNVM_INIT_COMPLETE):
       g_pnvm_complete = 1;
       break;
+   case WIDE_ID(DATA_PATH_GROUP, 0xF7):           /* TLC_MNG_UPDATE_NOTIF                                   */
+      iwl22_tlc_notif(p, len);
+      break;
    case WIDE_ID(DATA_PATH_GROUP, 0xF8):           /* undocumented AX210 fw 77 notification                  */
       break;
    case WIDE_ID(PHY_OPS_GROUP, CMD_CT_KILL_NOTIF):
@@ -896,7 +899,8 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
       extern USHORT g_ax_restarts;
       extern ULONG g_crash_after;
 
-      ps("AX200 tlc="); ph(g_ax_tlc, 1); ps(" banotifs="); ph(g_ba22_n, 4); ps(" restarts="); ph(g_ax_restarts, 4); ps(" crash_after_join_ms="); ph(g_crash_after, 8); nl();
+      ps("AX200 tlc="); ph(g_ax_tlc, 1); ps(" banotifs="); ph(g_ba22_n, 4); ps(" restarts="); ph(g_ax_restarts, 4); ps(" crash_after_join_ms="); ph(g_crash_after, 8);
+      ps(" tlcupd="); ph(g_tlc_n, 4); ps(" tlcrate="); ph(g_tlc_rate, 8); ps(" tlcamsdu="); ph(g_tlc_amsdu, 4); ps("/"); ph(g_tlc_tid, 4); nl();
       ps("CMDVER phy,scancfg,scan,tx,scd,tlc,rlc,sec,prot,baid,txnotif="); for (k = 0; k < CV_N; k++) ph(g_cmdver[k], 2); nl();
       ps("LASTBA "); for (k = 0; k < 48; k++) ph(g_ba_dump[k], 2); nl();
       ps("LASTTXR "); for (k = 0; k < 48; k++) ph(g_txr_dump[k], 2); nl();
