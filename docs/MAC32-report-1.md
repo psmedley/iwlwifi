@@ -94,7 +94,7 @@ For comparison, the same card on our mixed 16/32-bit driver reached 12.2 MB/s do
 
 ## Throughput on the AX200 (Dell XPS 13, Killer AX1650w), 5 GHz VHT80, 2 streams
 
-The same card, access point and spot, three configurations (download / upload over Samba):
+The same card, access point and spot, three configurations (download to `NUL` / upload over Samba):
 
 | driver and stack | down | up |
 |---|---|---|
