@@ -270,13 +270,17 @@ USHORT __cdecl dd_irq_c(void)
    return 1;
 }
 
-/* Timer tick (DevHlp_SetTimer, about every 32 ms), interrupt time. On a machine where the device's interrupt line is never
- * delivered (the status shows IRQS=0000 while the PCI status has its interrupt bit set) this does what the IRQ handler
- * does: check CSR_INT, mask the device and arm the context hook. Idle once a real interrupt has been seen. */
+/* Timer tick (DevHlp_SetTimer, about every 32 ms), interrupt time.
+ * Rescues both machines where the interrupt line is never delivered (g_irq_count == 0) and machines
+ * where a shared legacy PCI IRQ stalls with CSR_INT pending (no IRQ seen for >= 64 ms while unmasked). */
 void __cdecl dd_timer_c(void)
 {
+   extern USHORT g_irq_masked;
+
    g_tmr_ticks++;
-   if (g_irq_count || !g_bar0_va)
+   if (!g_bar0_va || g_in_hook || g_irq_masked)
+      return;
+   if (g_irq_count && (long)(dd_ms() - g_irq_t) < 64L)
       return;
    if (!hw_irq())
       return;
@@ -332,7 +336,7 @@ static int drv_find(const char *name8, USHORT *att)
    if (!base)
       return -1;
    h = base + *(USHORT *)(base + *(USHORT *)(base + 0x0A));
-   for (n = 0; n < 64 && h; n++) {
+   for (n = 0; n < 512 && h; n++) {
       for (i = 0; i < 8 && h[0x0A + i] == (UCHAR)name8[i]; i++) ;
       if (i == 8) {
          att[0] = *(USHORT *)(h + 6);
