@@ -454,6 +454,20 @@ void ndis_set_irq(UCHAR irq)
 }
 
 /* ---- link, transmit-ready -------------------------------------------------------------------------- */
+/* The negotiated best rate in bit/s (what other systems show as the link speed): per stream, short guard interval, the highest MCS
+ * of the mode: VHT80 MCS 9 433.3 Mbit/s, HT40 MCS 7 150, HT20 MCS 7 72.2; without HT the 54 Mbit/s of OFDM. A card reports no rate
+ * to the host before data has flowed, and the real rate changes by the frame, so this is the ceiling of the link, not the current rate. */
+static unsigned long long link_bps(void)
+{
+   ULONG  per;
+   USHORT n = g_jnss ? g_jnss : 1;
+
+   if (!g_jht)
+      return 54000000ULL;
+   per = g_j80 ? 433300000UL : g_j40 ? 150000000UL : 72200000UL;
+   return (unsigned long long)(per * (ULONG)(n > 4 ? 4 : n));      /* at most 1.73 Gbit/s: fits 32 bits (no 64-bit multiply in the runtime) */
+}
+
 static void link_check(void)
 {
    USHORT up;
@@ -465,7 +479,7 @@ static void link_check(void)
       return;
    g_link_known = 1;
    g_link_up = up;
-   SVC->link(M, up, up ? 54000000ULL : 0ULL);
+   SVC->link(M, up, up ? link_bps() : 0ULL);
 }
 
 /* After a pass of service work: hand frames to the stack, link state, room to send. Task time, no locks held. */
