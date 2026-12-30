@@ -86,6 +86,7 @@ extern USHORT g_ba_why_nobuf, g_ba_why_hw;
 extern UCHAR  g_ampdu;                          /* PROTOCOL.INI AMPDU = 0 turns receive aggregation off        */
 extern USHORT g_ba_started, g_ba_refused, g_ba_stopped, g_ba_rel, g_ba_old, g_ba_dup, g_ba_to, g_ba_max, g_ba_direct;
 void   sta_rx_tick(void);                       /* the service path calls this after every run                 */
+void   sta_ba_release(UCHAR tid, USHORT nssn);  /* BAR_FRAME_RELEASE: advance RX BA reorder window             */
 extern USHORT g_rx_8023, g_tx_8023;             /* IEEE 802.3 (LLC, no SNAP) frames: NetBEUI and the like       */
 extern UCHAR  g_jcap[8][20];
 extern USHORT g_joff, g_juni, g_jcap_n, g_jcap_bcn, g_jcap_all, g_jcap_ctl, g_jcap_tous, g_prsp24, g_prsp5, g_pjoin;

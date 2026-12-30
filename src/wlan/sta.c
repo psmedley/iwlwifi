@@ -472,6 +472,19 @@ static int ba_find(UCHAR tid)
    return -1;
 }
 
+/* Firmware BAR_FRAME_RELEASE (0xC2): advance the RX reorder window to nssn immediately (avoid 100 ms stall). */
+void sta_ba_release(UCHAR tid, USHORT nssn)
+{
+   int bi = ba_find(tid);
+
+   if (bi < 0)
+      return;
+   if (!sn_less(nssn, g_ba[bi].head)) {
+      ba_release_to((USHORT)bi, &g_ba[bi], nssn);
+      ba_release_consec((USHORT)bi, &g_ba[bi]);
+   }
+}
+
 /* ADDBA response (action 1): body = dialog token, status, BA parameters, timeout (the request's, as mac80211 does) */
 static void tx_addba_resp(UCHAR FAR *req, USHORT status, USHORT params)
 {

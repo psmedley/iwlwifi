@@ -69,7 +69,7 @@ static int drv_find(const char *name8, USHORT *att)
    if (!base)
       return -1;
    h = base + *(USHORT *)(base + *(USHORT *)(base + 0x0A));
-   for (n = 0; n < 64 && h; n++) {
+   for (n = 0; n < 512 && h; n++) {
       for (i = 0; i < 8 && h[0x0A + i] == (UCHAR)name8[i]; i++) ;
       if (i == 8) {
          att[0] = *(USHORT *)(h + 6);

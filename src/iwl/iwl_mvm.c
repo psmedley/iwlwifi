@@ -356,6 +356,15 @@ void iwl_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
       else
          iwl_rx_mpdu(p, len);
       break;
+   case 0xC2:                                     /* BAR_FRAME_RELEASE (fw/api/rx.h): advance RX BA reorder window */
+      if (len >= 8) {
+         ULONG st = get32(p), bi = get32(p + 4);
+         UCHAR sta = (UCHAR)((st >> 4) & 0x1FUL), tid = (UCHAR)(st & 0x0FUL);
+
+         if (sta == STATION_ID && tid < 8)
+            sta_ba_release(tid, (USHORT)(bi & 0x0FFFUL));
+      }
+      break;
    case CMD_BA_NOTIF:
       if (IWL_IS_GEN2(g_cfg->family))
          iwl22_ba_notif(p, len);
@@ -393,6 +402,8 @@ void iwl_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
       break;
    case WIDE_ID(REGULATORY_AND_NVM_GROUP, CMD_PNVM_INIT_COMPLETE):
       g_pnvm_complete = 1;
+      break;
+   case WIDE_ID(DATA_PATH_GROUP, 0xF5):           /* RX_NO_DATA_NOTIF (PHY/MU-MIMO monitor, informational)  */
       break;
    case WIDE_ID(DATA_PATH_GROUP, 0xF7):           /* TLC_MNG_UPDATE_NOTIF                                   */
       iwl22_tlc_notif(p, len);

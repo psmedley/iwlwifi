@@ -309,13 +309,17 @@ static int MAC32_CALL m32_isr(struct mac32 *m)
    return 1;
 }
 
-/* Timer tick (32 ms), interrupt time. On a machine where the device's interrupt line is never delivered this does
- * what the handler does; idle once a real interrupt has been seen. */
+/* Timer tick (32 ms), interrupt time. Rescues both machines where the interrupt line is never delivered
+ * (g_irq_count == 0) and machines where a shared legacy PCI IRQ stalls with CSR_INT pending (>= 64 ms quiet). */
 static void MAC32_CALL m32_timer(struct mac32 *m)
 {
+   extern USHORT g_irq_masked;
+
    (void)m;
    g_tmr_ticks++;
-   if (g_irq_count || !g_bar0_va)
+   if (!g_bar0_va || g_in_hook || g_irq_masked)
+      return;
+   if (g_irq_count && (long)(dd_ms() - g_irq_t) < 64L)
       return;
    if (!hw_irq())
       return;
