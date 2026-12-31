@@ -86,7 +86,15 @@ static const iwl_cfg_t cfg_ax201_1820 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 3276
 static const iwl_cfg_t cfg_ax201_12000 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-hr-b0-77.ucode", 1, (char *)0, 0, 2, 1, 12000 }; /* CNVi: 43F0 */
 static const iwl_cfg_t cfg_ax210_ty = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-ty-a0-gf-a0-77.ucode", 0, "iwlwifi-ty-a0-gf-a0.pnvm", 0, 0, 0, 0 };
 static const iwl_cfg_t cfg_ax210_so = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-gf-a0-77.ucode", 0, "iwlwifi-so-a0-gf-a0.pnvm", 0, 0, 0, 0 };
+static const iwl_cfg_t cfg_ax211_so_ll = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-gf-a0-77.ucode", 1, "iwlwifi-so-a0-gf-a0.pnvm", 0, 2, 1, 12000 };
 static const iwl_cfg_t cfg_ax211_imr = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-gf-a0-77.ucode", 1, "iwlwifi-so-a0-gf-a0.pnvm", 1, 2, 1, 12000 };
+static const iwl_cfg_t cfg_ax211_so_500 = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-gf-a0-77.ucode", 1, "iwlwifi-so-a0-gf-a0.pnvm", 0, 1, 0, 500 };
+static const iwl_cfg_t cfg_so_hr_ll = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-hr-b0-77.ucode", 1, (char *)0, 0, 2, 1, 12000 };    /* CNVi: 51F0, 54F0 (HR1 AX101 / HR2 AX201) */
+static const iwl_cfg_t cfg_so_hr_imr = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-hr-b0-77.ucode", 1, (char *)0, 1, 2, 1, 12000 };   /* CNVi: 51F1, 7A70 (HR1 AX101 / HR2 AX201) */
+static const iwl_cfg_t cfg_so_hr_500 = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-hr-b0-77.ucode", 1, (char *)0, 0, 1, 0, 500 };     /* CNVi: 7AF0, 7F70 (HR1 AX101 / HR2 AX201) */
+static const iwl_cfg_t cfg_so_jf_ll = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-jf-b0-77.ucode", 1, (char *)0, 0, 2, 1, 12000 };    /* CNVi: 51F0, 54F0 (JF 9560/9461/9462)     */
+static const iwl_cfg_t cfg_so_jf_imr = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-jf-b0-77.ucode", 1, (char *)0, 1, 2, 1, 12000 };   /* CNVi: 51F1, 7A70 (JF 9560/9461/9462)     */
+static const iwl_cfg_t cfg_so_jf_500 = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-jf-b0-77.ucode", 1, (char *)0, 0, 1, 0, 500 };     /* CNVi: 7AF0, 7F70 (JF 9560/9461/9462)     */
 static const iwl_cfg_t cfg_9260 = { IWL_FAM_9000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-9260-th-b0-jf-b0-46.ucode" };
 
 static const iwl_dev_t g_devs[] = {
@@ -169,11 +177,12 @@ static const iwl_dev_t g_devs[] = {
    { 0x43F0, 0xFFFF, &cfg_ax201_12000, "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)" },
    { 0x2725, 0x0090, &cfg_ax210_so, "Intel(R) Wi-Fi 6E AX210 (So/GF, experimental)" },
    { 0x2725, 0xFFFF, &cfg_ax210_ty, "Intel(R) Wi-Fi 6E AX210 (experimental)" },
-   { 0x51F0, 0xFFFF, &cfg_ax210_so, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
+   { 0x51F0, 0xFFFF, &cfg_ax211_so_ll, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
    { 0x51F1, 0xFFFF, &cfg_ax211_imr, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
-   { 0x54F0, 0xFFFF, &cfg_ax210_so, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
+   { 0x54F0, 0xFFFF, &cfg_ax211_so_ll, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
    { 0x7A70, 0xFFFF, &cfg_ax211_imr, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
-   { 0x7AF0, 0xFFFF, &cfg_ax210_so, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
+   { 0x7AF0, 0xFFFF, &cfg_ax211_so_500, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
+   { 0x7F70, 0xFFFF, &cfg_ax211_so_500, "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)" },
    { 0xA370, 0x4030, &cfg_9560, "Intel(R) Wireless-AC 9560 160MHz" },
    { 0xA370, 0xFFFF, &cfg_9560, "Intel(R) Wireless-AC 9560 CNVi" },   /* Cannon Lake PCH CNVi */
    { 0x9FD0, 0xFFFF, &cfg_9560, "Intel(R) Wireless-AC 9560 CNVi (experimental)" },
@@ -204,6 +213,24 @@ USHORT hw_pci_dev_id(USHORT i)
    return 0;
 }
 
+/* Intel CNVi PCI subsystem device ID encodes the companion RF card in bits 7:4 (and Killer IDs 1551/1552/1651/1652):
+ *   0x40 -> HR1 (AX101 1x1 80MHz)
+ *   0x70 / 0x1651 / 0x1652 -> HR2 (AX201 / AX203 2x2)
+ *   0x30 / 0x60 / 0xA0 / 0x1551 / 0x1552 -> JF (9560 / 9461 / 9462)
+ *   otherwise -> GF (AX211 / AX411 on So/SoF) or HR (AX201 on Qu/QuZ). */
+static int cnvi_rf_class(USHORT subdev)
+{
+   USHORT rf = (USHORT)(subdev & 0x00F0U);
+
+   if (rf == 0x0040U)
+      return 1;                                   /* HR1: AX101                                            */
+   if (rf == 0x0070U || subdev == 0x1651U || subdev == 0x1652U)
+      return 2;                                   /* HR2: AX201 / AX203                                    */
+   if (rf == 0x0030U || rf == 0x0060U || rf == 0x00A0U || subdev == 0x1551U || subdev == 0x1552U)
+      return 3;                                   /* JF: 9560 / 9461 / 9462                                */
+   return 0;
+}
+
 /* INIT: called for every PCI function. */
 int hw_pci_match(USHORT ven, USHORT dev, USHORT subven, USHORT subdev)
 {
@@ -226,6 +253,23 @@ int hw_pci_match(USHORT ven, USHORT dev, USHORT subven, USHORT subdev)
       }
       g_cfg = g_devs[i].cfg;
       g_devname = g_devs[i].name;
+      if (g_cfg == &cfg_ax201_500 || g_cfg == &cfg_ax201_1820 || g_cfg == &cfg_ax201_12000) {
+         if (cnvi_rf_class(subdev) == 1)
+            g_devname = "Intel(R) Wi-Fi 6 AX101 CNVi (experimental)";
+      } else if (g_cfg == &cfg_ax211_so_ll || g_cfg == &cfg_ax211_imr || g_cfg == &cfg_ax211_so_500) {
+         int rf = cnvi_rf_class(subdev);
+
+         if (rf == 1 || rf == 2) {
+            g_cfg = (g_cfg == &cfg_ax211_imr) ? &cfg_so_hr_imr :
+                    (g_cfg == &cfg_ax211_so_ll) ? &cfg_so_hr_ll : &cfg_so_hr_500;
+            g_devname = (rf == 1) ? "Intel(R) Wi-Fi 6 AX101 CNVi (experimental)"
+                                  : "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)";
+         } else if (rf == 3) {
+            g_cfg = (g_cfg == &cfg_ax211_imr) ? &cfg_so_jf_imr :
+                    (g_cfg == &cfg_ax211_so_ll) ? &cfg_so_jf_ll : &cfg_so_jf_500;
+            g_devname = "Intel(R) Wireless-AC 9560/946x CNVi (So/JF, experimental)";
+         }
+      }
       g_bar_len = 0x00010000UL;                   /* BAR0 is 8 KB on these devices; one 64 KB window maps it */
       return 1;
    }
