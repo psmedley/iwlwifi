@@ -53,14 +53,30 @@ static int send_tx_ant(void)
    return iwl_cmd1(CMD_TX_ANT_CONFIGURATION, (UCHAR FAR *)b, 4);
 }
 
+/* HR1 (AX101, rf_type 0x10C): 1x1 SISO with TX antenna diversity (Linux cfg/rf-hr.c: tx_with_siso_diversity). */
+static int is_hr1_siso(void)
+{
+   return ((g_hw_rf_id & 0x00FFF000UL) >> 12) == 0x10CUL;
+}
+
 static int send_phy_cfg(USHORT type)
 {
-   static phy_cfg_cmd_t c;
+   static UCHAR b[28];                           /* v1: 12 bytes; v3 (fw 77): +16-byte phy_specific_cfg    */
+   ULONG pc = g_fw.phy_config;
+   USHORT sz = (USHORT)(g_cmdver[CV_PHYCFG] >= 3 ? 28 : 12);
 
-   c.phy_cfg = g_fw.phy_config;
-   c.flow_trigger = g_fw.img[type].flow_trigger;
-   c.event_trigger = g_fw.img[type].event_trigger;
-   return iwl_cmd1(CMD_PHY_CONFIGURATION, (UCHAR FAR *)&c, sizeof(c));
+   if (g_nvm_tx_ant || g_nvm_rx_ant) {           /* Linux iwl_mvm_get_phy_config: intersect with valid NVM antennas */
+      ULONG m = ~((0xFUL << FW_PHY_CFG_TX_CHAIN_POS) | (0xFUL << FW_PHY_CFG_RX_CHAIN_POS));
+
+      m |= ((ULONG)iwl_valid_tx_ant() << FW_PHY_CFG_TX_CHAIN_POS) |
+           ((ULONG)iwl_valid_rx_ant() << FW_PHY_CFG_RX_CHAIN_POS);
+      pc &= m;
+   }
+   fmemset((UCHAR FAR *)b, 0, sizeof(b));
+   put32((UCHAR FAR *)b + 0, pc);
+   put32((UCHAR FAR *)b + 4, g_fw.img[type].flow_trigger);
+   put32((UCHAR FAR *)b + 8, g_fw.img[type].event_trigger);
+   return iwl_cmd1(CMD_PHY_CONFIGURATION, (UCHAR FAR *)b, sz);
 }
 
 /* ---- smart FIFO ------------------------------------------------------------------------------------- */
@@ -346,6 +362,8 @@ void iwl_rx_pkt(USHORT code, UCHAR qid, UCHAR idx, UCHAR FAR *p, USHORT len)
    case CMD_STATISTICS_NOTIF:                     /* sent every few hundred ms; not used                    */
    case CMD_MCC_CHUB_UPDATE:                      /* the regulatory domain the firmware settled on          */
    case CMD_MFUART_LOAD_NOTIF:
+   case CMD_DEBUG_LOG_MSG:
+   case WIDE_ID(SYSTEM_GROUP, 0xFF):              /* RFI_DEACTIVATE_NOTIF / FSEQ_VER_MISMATCH               */
       break;
    case CMD_REPLY_RX_PHY:
       iwl_rx_phy(p, len);
@@ -511,8 +529,8 @@ static int run_init_image(void)
 static int ax200_unified(USHORT read_nvm)
 {
    static UCHAR ic[4], nc[4];
-   ULONG t0;
-   int   rc;
+   ULONG t0, init_fl = 2UL;                        /* init_flags = BIT(IWL_INIT_NVM)                            */
+   int   rc, siso = is_hr1_siso();
 
    if ((rc = iwl_load_ucode(UCODE_REGULAR)) != 0)
       return fail("the AX200/AX210 firmware did not start (code: 3 load, 4 no ALIVE, 5 context information)", (ULONG)(USHORT)(-rc));
@@ -524,17 +542,19 @@ static int ax200_unified(USHORT read_nvm)
          return fail("AX210: PNVM load failed", (ULONG)g_pnvm_fail);
    }
    step(0x30);
-   put32((UCHAR FAR *)ic, 2UL);                    /* init_flags = BIT(IWL_INIT_NVM)                            */
+   if (siso)
+      init_fl |= 4UL;                              /* BIT(IWL_INIT_PHY): HR1 (AX101) tx_with_siso_diversity     */
+   put32((UCHAR FAR *)ic, init_fl);
    if (iwl_cmd1(WIDE_ID(SYSTEM_GROUP, 3), (UCHAR FAR *)ic, 4))
       return fail("AX200: INIT_EXTENDED_CFG_CMD failed", 0UL);
    step(0x31);
-   if (read_nvm && iwl_nvm_init_22000())
-      return fail("AX200: NVM_GET_INFO failed", 0UL);
+   g_init_complete = 0;
    put32((UCHAR FAR *)nc, 0UL);                    /* NVM_ACCESS_COMPLETE (REGULATORY_AND_NVM_GROUP 0x0C)      */
    if (iwl_cmd1(WIDE_ID(0x0C, 0), (UCHAR FAR *)nc, 4))
       return fail("AX200: NVM_ACCESS_COMPLETE failed", 0UL);
+   if (siso && send_phy_cfg(UCODE_REGULAR))        /* Linux iwl_run_unified_mvm_ucode: before INIT_COMPLETE     */
+      return fail("AX200: PHY_CONFIGURATION_CMD failed", 0UL);
    step(0x32);
-   g_init_complete = 0;
    t0 = dd_ms();
    while (!g_init_complete) {
       hw_wait(&g_init_complete, 100);
@@ -543,6 +563,8 @@ static int ax200_unified(USHORT read_nvm)
       if ((long)(dd_ms() - t0) > 3000L)
          return fail("AX200: no INIT_COMPLETE_NOTIF", 0UL);
    }
+   if (read_nvm && iwl_nvm_init_22000())           /* Linux / OpenBSD: NVM_GET_INFO after INIT_COMPLETE_NOTIF   */
+      return fail("AX200: NVM_GET_INFO failed", 0UL);
    return 0;
 }
 
@@ -574,8 +596,6 @@ static int ax200_runtime(void)
    iwl_send_sf(SF_INIT_OFF, 0);                    /* Smart FIFO (Linux ignores a failure)                       */
    if (send_tx_ant())
       return fail("AX200 stage 4: TX_ANT_CONFIGURATION failed", 0UL);
-   if ((((g_hw_rev & 0x0000FFF0UL) >> 4) == 0x33UL) && (((g_hw_rf_id & 0x00FFF000UL) >> 12) == 0x10CUL))
-      send_phy_cfg(UCODE_REGULAR);                 /* Qu + HR1 (AX101): tx_with_siso_diversity                   */
    if (send_bt_init())
       tstr("[iwl: BT coexistence command refused]");
    send_soc_conf();
@@ -583,9 +603,13 @@ static int ax200_runtime(void)
    if (0 && add_aux_sta())                         /* iwx scans without an auxiliary station; its queue command crashes fw 50 */
       return fail("AX200 stage 4: the auxiliary station or its queue could not be created", (ULONG)g_q22_fail);
    step(0x36);
-   if (iwl_send_phy_ctxt((USHORT)FW_CTXT_ACTION_ADD, g_nvm_nchan ? g_nvm_chan[0] : 1, 1, 1, 0, 0))
-      return fail("AX200 stage 4: PHY context add failed", 0UL);
-   g_phy_on = 1;
+   g_phy_on = 0;                                   /* Linux / OpenBSD: PHY context is added on join, not before scanning */
+   if (FW_CAPA(CAPA_CT_KILL_BY_FW)) {
+      static temp_report_ths_cmd_t ths;            /* no thresholds (num_temps 0): the firmware handles CT-kill  */
+
+      if (iwl_cmd1(WIDE_ID(PHY_OPS_GROUP, CMD_TEMP_REPORTING_THRESHOLDS), (UCHAR FAR *)&ths, sizeof(ths)))
+         tstr("[iwl: temperature thresholds refused]");
+   }
    if (iwl_send_power())
       return fail("AX200 stage 4: POWER_TABLE failed", 0UL);
    step(0x37);
@@ -600,7 +624,7 @@ static int ax200_runtime(void)
       if (ndis_set_mac(g_mymac) == 0)
          g_boot_mac_set = 1;
    }
-   g_hw_nss = (UCHAR)(((iwl_valid_rx_ant() & 3) == 3) ? 2 : 1);
+   g_hw_nss = (UCHAR)((!g_nvm_mimo_dis && !is_hr1_siso() && (iwl_valid_rx_ant() & 3) == 3) ? 2 : 1);
    step(0x64);
    g_hw_ready = 1;                                /* scanning works; there are no data queues yet: no join */
    tstr("[iwl: AX200 ready for scanning, firmware "); tstr(g_fw.version); tstr("]"); tnl();
@@ -915,7 +939,7 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
 
       ps("AX200 tlc="); ph(g_ax_tlc, 1); ps(" banotifs="); ph(g_ba22_n, 4); ps(" restarts="); ph(g_ax_restarts, 4); ps(" crash_after_join_ms="); ph(g_crash_after, 8);
       ps(" tlcupd="); ph(g_tlc_n, 4); ps(" tlcrate="); ph(g_tlc_rate, 8); ps(" tlcamsdu="); ph(g_tlc_amsdu, 4); ps("/"); ph(g_tlc_tid, 4); nl();
-      ps("CMDVER phy,scancfg,scan,tx,scd,tlc,rlc,sec,prot,baid,txnotif="); for (k = 0; k < CV_N; k++) ph(g_cmdver[k], 2); nl();
+      ps("CMDVER phy,scancfg,scan,tx,scd,tlc,rlc,sec,prot,baid,phycfg,txnotif="); for (k = 0; k < CV_N; k++) ph(g_cmdver[k], 2); nl();
       ps("LASTBA "); for (k = 0; k < 48; k++) ph(g_ba_dump[k], 2); nl();
       ps("LASTTXR "); for (k = 0; k < 48; k++) ph(g_txr_dump[k], 2); nl();
       ps("ADDBATXR n="); ph(g_addba_txr_n, 4); ps(" fl="); ph(g_addba_tx_fl, 2); ps(" rate="); ph(g_addba_tx_rate, 8); ps(" rsp=");
