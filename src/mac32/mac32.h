@@ -150,8 +150,15 @@
  *     later, also after a reset of the card. What it needs no more it
  *     gives back with svc->file_free.
  *   - fw_name runs inside the driver's INIT, after the registration, at
- *     ring 0. It may use pci_find, pci_next, pci_read, ini_get, log and
- *     file_get, no other service, and must not touch the card.
+ *     ring 0. It may use pci_find, pci_next, pci_read, ini_get, log,
+ *     file_get, mmio_map and mmio_unmap, no other service. It may read
+ *     the card's registers (a chip revision that decides the file),
+ *     only such whose read changes nothing: identification and revision.
+ *     Not an interrupt cause, not a data port, and no status register
+ *     unless the card's manual says that reading does not clear it. It
+ *     must not write to the card or start it. Before the card is enabled
+ *     its registers may read FFFFFFFFh: take that as "not known". What it
+ *     maps with mmio_map it gives back with mmio_unmap before it returns.
  *   - File i is read before name i + 1 is asked for. So a MAC with several
  *     versions of a file names the newest first, looks with file_get
  *     whether it came, and names an older one only if not.

@@ -662,8 +662,8 @@ static void MAC32_CALL m32_poll(struct mac32 *m)
       return;
    hw_service();
    sta_poll();
-   rt_lock_release(&g_dfr);
    m32_finish();
+   rt_lock_release(&g_dfr);
 }
 
 extern UCHAR g_promisc, g_scancck, g_addbawin, g_rxch, g_dvmjoin, g_wpigkey, g_teoff, g_phyre, g_btmode, g_mgmt24;
@@ -805,6 +805,25 @@ static void parse_args(const char *p)
 
 static USHORT g_fw_probed, g_fw_off;
 
+/* MAC32 draft 0.8: read-only probe of CSR_HW_REV (0x028) and CSR_HW_RF_ID (0x09C) at INIT so fw_name()
+ * selects the exact firmware from silicon revision / CNVi RF module (AX101 HR1 vs AX201 HR2 vs JF vs GF,
+ * QuZ vs Qu C0, 7265D vs 7265 B/C) without writing to the card. Unmaps before returning. */
+static void m32_probe_hw_id(void)
+{
+   volatile ULONG *reg;
+   ULONG rev, rfid;
+
+   if (!g_bar0)
+      return;
+   reg = (volatile ULONG *)SVC->mmio_map(M, g_bar0, 4096UL);
+   if (!reg)
+      return;
+   rev  = reg[0x028 / 4];                               /* CSR_HW_REV   (read-only identification) */
+   rfid = reg[0x09C / 4];                               /* CSR_HW_RF_ID (read-only identification) */
+   SVC->mmio_unmap(M, (void *)reg, 4096UL);
+   hw_refine_cfg(rev, rfid);
+}
+
 static void fw_full(char *dst, unsigned len, const char *f)
 {
    unsigned i = 0, j = 0;
@@ -834,6 +853,8 @@ static int MAC32_CALL m32_fw_name(struct mac32 *m, unsigned i, char *name, unsig
          g_fw_off = 1;
       else if (pci_find())
          g_fw_off = 1;                                  /* no adapter: no files; mac32_init says so */
+      else
+         m32_probe_hw_id();
    }
    if (g_fw_off)
       return -1;
@@ -908,10 +929,13 @@ int MAC32_CALL mac32_init(struct mac32 *m, const char *args)
    }
    if (dma_nchunks() < dma_want())
       SVC->log(M, "IWLWIFI: only %u of %u DMA blocks of 64 KB were available", (unsigned)dma_nchunks(), (unsigned)dma_want());
-   if (pci_find()) {
-      SVC->log(M, "IWLWIFI: could not be loaded: no supported Intel wireless adapter found (%s)", hw_name());
-      mem_free_all();                                   /* unregister does not give dma_alloc memory back */
-      return 1;
+   if (g_pci_bdf == 0xFFFF) {
+      if (pci_find()) {
+         SVC->log(M, "IWLWIFI: could not be loaded: no supported Intel wireless adapter found (%s)", hw_name());
+         mem_free_all();                                /* unregister does not give dma_alloc memory back */
+         return 1;
+      }
+      m32_probe_hw_id();
    }
    if (!g_bar0) {
       SVC->log(M, "IWLWIFI: could not be loaded: the adapter's registers are above 4 GB (BAR0)");

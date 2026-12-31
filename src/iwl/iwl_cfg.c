@@ -77,6 +77,7 @@ static const iwl_cfg_t cfg_8265 = { IWL_FAM_8000, IWL_NVM_EXT, 0, 1, 32768U, "iw
 static const iwl_cfg_t cfg_7260 = { IWL_FAM_7000, IWL_NVM,     1, 1, 16384U, "iwlwifi-7260-17.ucode" };   /* the 7265 code path plus the interrupt coalescing work-around (host_int_oper) */
 static const iwl_cfg_t cfg_3160 = { IWL_FAM_7000, IWL_NVM,     1, 1, 16384U, "iwlwifi-3160-17.ucode" };
 static const iwl_cfg_t cfg_7265 = { IWL_FAM_7000, IWL_NVM,     0, 1, 16384U, "iwlwifi-7265D-29.ucode" };
+static const iwl_cfg_t cfg_7265_bc = { IWL_FAM_7000, IWL_NVM,  0, 1, 16384U, "iwlwifi-7265-17.ucode" };
 static const iwl_cfg_t cfg_3168 = { IWL_FAM_7000, IWL_NVM_SDP, 0, 1, 16384U, "iwlwifi-3168-29.ucode" };
 static const iwl_cfg_t cfg_9560 = { IWL_FAM_9000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-9000-pu-b0-jf-b0-46.ucode", 1, (char *)0, 0, 0, 0, 650 };   /* CNVi, "Jefferson Peak" radio */
 static const iwl_cfg_t cfg_ax200 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-cc-a0-77.ucode", 0 };   /* firmware 77 (the file Linux 6.x and OpenBSD iwx use); firmware 50 still works: the command layouts follow the versions the file announces */
@@ -84,6 +85,10 @@ static const iwl_cfg_t cfg_ax201_500 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768
 static const iwl_cfg_t cfg_cml_quz_jf = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-jf-b0-77.ucode", 1, (char *)0, 0, 1, 0, 500 };    /* CNVi: 02F0, 06F0 (Jefferson Peak / 9461/9462/9560) */
 static const iwl_cfg_t cfg_ax201_1820 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-hr-b0-77.ucode", 1, (char *)0, 0, 3, 0, 1820 };   /* CNVi: 34F0, 3DF0, 4DF0 */
 static const iwl_cfg_t cfg_ax201_12000 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-QuZ-a0-hr-b0-77.ucode", 1, (char *)0, 0, 2, 1, 12000 }; /* CNVi: 43F0 */
+static const iwl_cfg_t cfg_qu_c0_hr_500 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-Qu-c0-hr-b0-77.ucode", 1, (char *)0, 0, 1, 0, 500 };   /* Qu C0 step + HR1/HR2 */
+static const iwl_cfg_t cfg_qu_c0_hr_1820 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-Qu-c0-hr-b0-77.ucode", 1, (char *)0, 0, 3, 0, 1820 };
+static const iwl_cfg_t cfg_qu_c0_hr_12000 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-Qu-c0-hr-b0-77.ucode", 1, (char *)0, 0, 2, 1, 12000 };
+static const iwl_cfg_t cfg_qu_c0_jf_500 = { IWL_FAM_22000, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-Qu-c0-jf-b0-77.ucode", 1, (char *)0, 0, 1, 0, 500 };   /* Qu C0 step + JF1/JF2 */
 static const iwl_cfg_t cfg_ax210_ty = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-ty-a0-gf-a0-77.ucode", 0, "iwlwifi-ty-a0-gf-a0.pnvm", 0, 0, 0, 0 };
 static const iwl_cfg_t cfg_ax210_so = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-gf-a0-77.ucode", 0, "iwlwifi-so-a0-gf-a0.pnvm", 0, 0, 0, 0 };
 static const iwl_cfg_t cfg_ax211_so_ll = { IWL_FAM_AX210, IWL_NVM_EXT, 0, 1, 32768U, "iwlwifi-so-a0-gf-a0-77.ucode", 1, "iwlwifi-so-a0-gf-a0.pnvm", 0, 2, 1, 12000 };
@@ -276,6 +281,73 @@ int hw_pci_match(USHORT ven, USHORT dev, USHORT subven, USHORT subdev)
    return 0;
 }
 
+/* MAC32 draft 0.8: refine g_cfg and g_devname from read-only CSR_HW_REV (0x028) and CSR_HW_RF_ID (0x09C)
+ * read inside fw_name() at INIT before firmware files are requested. 0xFFFFFFFF / 0 = not known (keep PCI match). */
+void hw_refine_cfg(ULONG raw_rev, ULONG raw_rfid)
+{
+   ULONG mt, rt;
+
+   if (!g_cfg || raw_rev == 0xFFFFFFFFUL || raw_rev == 0UL)
+      return;
+   if (g_cfg == &cfg_7265) {
+      if ((raw_rev & 0x0000FFF0UL) == 0x0180UL)   /* 7265 B/C step (not 7265D = 0x210) */
+         g_cfg = &cfg_7265_bc;
+      return;
+   }
+   if (!IWL_IS_GEN2(g_cfg->family))
+      return;
+   mt = (raw_rev & 0x0000FFF0UL) >> 4;
+   rt = (raw_rfid != 0xFFFFFFFFUL && raw_rfid != 0UL) ? ((raw_rfid & 0x00FFF000UL) >> 12) : 0UL;
+   if (g_cfg == &cfg_ax210_ty || g_cfg == &cfg_ax210_so) {
+      if (mt == 0x37UL) {
+         g_cfg = &cfg_ax210_so;
+         g_devname = "Intel(R) Wi-Fi 6E AX210 (So/GF, experimental)";
+      } else if (mt == 0x42UL) {
+         g_cfg = &cfg_ax210_ty;
+         g_devname = "Intel(R) Wi-Fi 6E AX210 (experimental)";
+      }
+      return;
+   }
+   if (g_cfg == &cfg_ax211_so_ll || g_cfg == &cfg_ax211_imr || g_cfg == &cfg_ax211_so_500 ||
+       g_cfg == &cfg_so_hr_ll || g_cfg == &cfg_so_hr_imr || g_cfg == &cfg_so_hr_500 ||
+       g_cfg == &cfg_so_jf_ll || g_cfg == &cfg_so_jf_imr || g_cfg == &cfg_so_jf_500) {
+      int imr = g_cfg->imr;
+      int ll  = g_cfg->low_latency;
+
+      if (rt == 0x10CUL || rt == 0x10AUL) {       /* HR1 (AX101) or HR2 (AX201/AX203) */
+         g_cfg = imr ? &cfg_so_hr_imr : (ll ? &cfg_so_hr_ll : &cfg_so_hr_500);
+         g_devname = (rt == 0x10CUL) ? "Intel(R) Wi-Fi 6 AX101 CNVi (experimental)"
+                                     : "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)";
+      } else if (rt == 0x105UL || rt == 0x108UL) { /* JF2 / JF1 (9560/9461/9462) */
+         g_cfg = imr ? &cfg_so_jf_imr : (ll ? &cfg_so_jf_ll : &cfg_so_jf_500);
+         g_devname = "Intel(R) Wireless-AC 9560/946x CNVi (So/JF, experimental)";
+      } else if (rt == 0x10DUL) {                  /* GF (AX211/AX411) */
+         g_cfg = imr ? &cfg_ax211_imr : (ll ? &cfg_ax211_so_ll : &cfg_ax211_so_500);
+         g_devname = "Intel(R) Wi-Fi 6E AX211 CNVi (experimental)";
+      }
+      return;
+   }
+   if (g_cfg == &cfg_ax201_500 || g_cfg == &cfg_ax201_1820 || g_cfg == &cfg_ax201_12000 ||
+       g_cfg == &cfg_cml_quz_jf || g_cfg == &cfg_qu_c0_hr_500 || g_cfg == &cfg_qu_c0_hr_1820 ||
+       g_cfg == &cfg_qu_c0_hr_12000 || g_cfg == &cfg_qu_c0_jf_500) {
+      int quc = (mt == 0x33UL && (raw_rev & 3UL) == 2UL);   /* Qu C0 step (raw bits 1:0 == 2) */
+      USHORT xt = g_cfg->xtal_latency;
+
+      if (rt == 0x105UL || rt == 0x108UL) {
+         g_cfg = quc ? &cfg_qu_c0_jf_500 : &cfg_cml_quz_jf;
+         g_devname = "Intel(R) CNVi WiFi (Qu/JF, experimental)";
+      } else if (rt == 0x10CUL || rt == 0x10AUL || quc) {
+         if (xt == 12000)      g_cfg = quc ? &cfg_qu_c0_hr_12000 : &cfg_ax201_12000;
+         else if (xt == 1820)  g_cfg = quc ? &cfg_qu_c0_hr_1820  : &cfg_ax201_1820;
+         else                  g_cfg = quc ? &cfg_qu_c0_hr_500   : &cfg_ax201_500;
+         if (rt == 0x10CUL)
+            g_devname = "Intel(R) Wi-Fi 6 AX101 CNVi (experimental)";
+         else if (rt == 0x10AUL)
+            g_devname = "Intel(R) Wi-Fi 6 AX201 CNVi (experimental)";
+      }
+   }
+}
+
 char *hw_name(void)
 {
    if (!g_cfg && g_seen_unsup)
@@ -296,10 +368,16 @@ char *hw_fw_alt_name(void)
       return "iwlwifi-cc-a0-50.ucode";
    if (g_cfg == &cfg_ax201_500 || g_cfg == &cfg_ax201_1820 || g_cfg == &cfg_ax201_12000)
       return "iwlwifi-Qu-c0-hr-b0-77.ucode";
+   if (g_cfg == &cfg_qu_c0_hr_500 || g_cfg == &cfg_qu_c0_hr_1820 || g_cfg == &cfg_qu_c0_hr_12000)
+      return "iwlwifi-QuZ-a0-hr-b0-77.ucode";
    if (g_cfg == &cfg_cml_quz_jf)
       return "iwlwifi-Qu-c0-jf-b0-77.ucode";
+   if (g_cfg == &cfg_qu_c0_jf_500)
+      return "iwlwifi-QuZ-a0-jf-b0-77.ucode";
    if (g_cfg == &cfg_7265)
       return "iwlwifi-7265-17.ucode";
+   if (g_cfg == &cfg_7265_bc)
+      return "iwlwifi-7265D-29.ucode";
    return (char *)0;
 }
 

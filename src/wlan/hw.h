@@ -18,6 +18,7 @@ struct net_s;
 
 /* ---- identity ------------------------------------------------------------------------------------- */
 int    hw_pci_match(USHORT ven, USHORT dev, USHORT subven, USHORT subdev); /* INIT: 1 = this back end drives it */
+void   hw_refine_cfg(ULONG raw_rev, ULONG raw_rfid); /* INIT (MAC32 0.8): refine config/firmware from read-only CSR_HW_REV/RF_ID */
 USHORT hw_pci_dev_id(USHORT i);                  /* the i-th distinct Intel device id this back end knows, 0 at the end */
 char  *hw_name(void);                           /* the adapter's name (after a match)                        */
 char  *hw_fw_name(void);                        /* the firmware file the device needs                        */
