@@ -30,7 +30,8 @@ its assembler (WASM); no IBM DDK is needed.
 > | Intel Wireless-N/AC 7260 | `8086:08B1`, `08B2` | `iwlwifi-7260-17.ucode` | written (the 7265 code path plus the interrupt coalescing work-around), not yet tried on hardware | - |
 > | Intel Comet Lake PCH-LP CNVi (9461 / 9462 / 9560 / Killer 1550) | `8086:02F0` (Jefferson Peak RF) | `iwlwifi-QuZ-a0-jf-b0-77.ucode` (or `Qu-c0-jf-b0-77`) | working, experimental (tester report: ThinkPad T14s Gen 1, UEFI; QuZ MAC + JF radio; `WRND32$` prints `HWREV`/`RFID` to distinguish JF vs HR) | - |
 > | Intel Wi-Fi 6E AX210 | `8086:2725` | `iwlwifi-ty-a0-gf-a0-77.ucode` + `.pnvm` (`so-a0-gf-a0` pair for subdev `0090`) | written, experimental (gen3 transport: IML, `.pnvm`, 64-byte RX desc, `tx_cmd_gen3`), not yet tried on hardware | - |
-> | Intel Wi-Fi 6E AX211 (CNVi) | `8086:51F0`, `51F1`, `54F0`, `7A70`, `7AF0` | `iwlwifi-so-a0-gf-a0-77.ucode` + `iwlwifi-so-a0-gf-a0.pnvm` | written, experimental (gen3 integrated CNVi + IMR support), not yet tried on hardware | - |
+> | Intel Wi-Fi 6 AX101 (CNVi, 1x1 80 MHz) | `8086:51F0`, `51F1`, `54F0`, `7A70`, `7AF0`, `7F70` (So/SoF) and `A0F0`, `02F0`, `06F0`, `34F0`, `3DF0`, `43F0`, `4DF0` (Qu/QuZ), subdev `xx4x` (e.g. `0244`) | `iwlwifi-so-a0-hr-b0-77.ucode` (So/SoF, no `.pnvm`) / `iwlwifi-QuZ-a0-hr-b0-77.ucode` (Qu/QuZ) | written, experimental (HR1 1x1 SISO on Qu/QuZ gen2 and Alder Lake / Alder Lake-N / Raptor Lake So/SoF gen3 CNVi), not yet tried on hardware | - |
+> | Intel Wi-Fi 6E AX211 (CNVi) | `8086:51F0`, `51F1`, `54F0`, `7A70`, `7AF0`, `7F70` | `iwlwifi-so-a0-gf-a0-77.ucode` + `iwlwifi-so-a0-gf-a0.pnvm` | written, experimental (gen3 integrated CNVi + IMR support), not yet tried on hardware | - |
 >
 > Newer Wi-Fi 7 (BE200 / `iwlmld`) adapters are not supported yet (see [docs/NEXT.md](docs/NEXT.md)); AX210/AX211 need both
 > `.ucode` and `.pnvm` placed in `C:\IBMCOM\MACS\IWLWIFI\` (or copied to `\DEV\WRND32$` in either order if using `/NOFW`).

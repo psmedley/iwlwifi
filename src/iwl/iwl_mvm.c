@@ -574,6 +574,8 @@ static int ax200_runtime(void)
    iwl_send_sf(SF_INIT_OFF, 0);                    /* Smart FIFO (Linux ignores a failure)                       */
    if (send_tx_ant())
       return fail("AX200 stage 4: TX_ANT_CONFIGURATION failed", 0UL);
+   if ((((g_hw_rev & 0x0000FFF0UL) >> 4) == 0x33UL) && (((g_hw_rf_id & 0x00FFF000UL) >> 12) == 0x10CUL))
+      send_phy_cfg(UCODE_REGULAR);                 /* Qu + HR1 (AX101): tx_with_siso_diversity                   */
    if (send_bt_init())
       tstr("[iwl: BT coexistence command refused]");
    send_soc_conf();
@@ -810,9 +812,10 @@ void hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), voi
    if (g_cfg && IWL_IS_DVM(g_cfg->family))
       iwl6_status(ps, ph, nl);
    if (g_cfg && IWL_IS_GEN2(g_cfg->family)) {
-      ULONG mt = (g_hw_rev & 0x000FFF0UL) >> 4;
-      const char *mn = (mt == 0x351UL) ? "(QuZ)" : (mt == 0x332UL) ? "(QuC0)" : (mt == 0x331UL) ? "(QuB0)" :
-                       (mt == 0x340UL) ? "(CC)" : (mt == 0x370UL) ? "(So)" : (mt == 0x420UL) ? "(Ty)" : (const char *)0;
+      ULONG mt = (g_hw_rev & 0x0000FFF0UL) >> 4;
+      const char *mn = (mt == 0x35UL) ? "(QuZ)" : (mt == 0x33UL) ? "(Qu)" : (mt == 0x34UL) ? "(CC)" :
+                       (mt == 0x37UL) ? "(So)" : (mt == 0x42UL) ? "(Ty)" : (mt == 0x43UL) ? "(SoF)" :
+                       (mt == 0x44UL) ? "(Ma)" : (const char *)0;
 
       if (mn)
          ps(mn);

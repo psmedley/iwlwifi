@@ -52,11 +52,21 @@ static int rate_idx(UCHAR v)
    return -1;
 }
 
+/* First valid single TX antenna mask (Antenna A if valid, else Antenna B for 1x1 cards wired to B). */
+static ULONG first_tx_ant_msk(void)
+{
+   UCHAR a = iwl_valid_tx_ant();
+
+   return (a & 1) ? RATE_MCS_ANT_A_MSK : ((a & 2) ? RATE_MCS_ANT_B_MSK : RATE_MCS_ANT_A_MSK);
+}
+
 static ULONG rate_code(int i)
 {
+   ULONG ant = first_tx_ant_msk();
+
    if (g_cmdver[CV_TXN] >= 7)                      /* rate_n_flags version 2: modulation type in bits 8-10 (CCK 0, legacy OFDM 1), rate index in bits 0-2 */
-      return RATE_MCS_ANT_A_MSK | (i < 4 ? (ULONG)i : (0x100UL | (ULONG)(i - 4)));
-   return (ULONG)g_rate_plcp[i] | RATE_MCS_ANT_A_MSK | (i < 4 ? RATE_MCS_CCK_MSK : 0UL);
+      return ant | (i < 4 ? (ULONG)i : (0x100UL | (ULONG)(i - 4)));
+   return (ULONG)g_rate_plcp[i] | ant | (i < 4 ? RATE_MCS_CCK_MSK : 0UL);
 }
 
 void iwl_mac_reset(void)
@@ -436,7 +446,7 @@ static void ladder_build(void)
       if (top > 8)
          top = 8;
       for (k = 0; top >= 0 && (int)k <= top && g_lad_n < LAD_MAX; k++)
-         g_lad[g_lad_n++] = (ULONG)(top - (int)k) | RATE_MCS_VHT_MSK | RATE_MCS_ANT_A_MSK | fl;
+         g_lad[g_lad_n++] = (ULONG)(top - (int)k) | RATE_MCS_VHT_MSK | first_tx_ant_msk() | fl;
    } else if (g_jht) {
       ULONG fl = ht_flags();
 
@@ -448,7 +458,7 @@ static void ladder_build(void)
       }
       for (m = 8; m-- > 0 && g_lad_n < LAD_MAX; )
          if (g_jht_mcs[0] & (1 << m))
-            g_lad[g_lad_n++] = (ULONG)m | RATE_MCS_HT_MSK | RATE_MCS_ANT_A_MSK | fl;
+            g_lad[g_lad_n++] = (ULONG)m | RATE_MCS_HT_MSK | first_tx_ant_msk() | fl;
    } else {                                        /* the AP's legacy rates, fastest first                     */
       for (i = 11; i >= 0 && g_lad_n < LAD_MAX; i--) {
          if (i < 4 && (hi || !(g_ap_rates_cck & (1 << i))))
@@ -719,7 +729,11 @@ static int send_tlc(void)
          put16((UCHAR FAR *)c + o2, (USHORT)g_jht_mcs[1]);
    }
    c[4] = (UCHAR)(g_j80 ? 2 : (g_j40 ? 1 : 0));    /* max_ch_width                                              */
-   c[6] = (UCHAR)((g_jht && two_streams()) ? 3 : 1);   /* chains A (and B)                                       */
+   {
+      UCHAR a = (UCHAR)(iwl_valid_tx_ant() & 3);
+
+      c[6] = (UCHAR)((g_jht && two_streams()) ? a : ((a & 1) ? 1 : (a ? a : 1)));   /* active TX chains */
+   }
    {
       USHORT fl = 0;
 

@@ -368,7 +368,7 @@ int iwl22_load_pnvm(void)
       g_pnvm_fail = (USHORT)(-rc);
       return rc;
    }
-   if (rc > 0)
+   if (rc > 0 && g_cfg->pnvm)
       g_pnvm_fail = 0x10;                          /* no matching SKU/HW_TYPE found; still ringing doorbell */
    g_pnvm_complete = 0;
    if (!iwl_nic_lock()) {
