@@ -1323,9 +1323,9 @@ void iwl_dump_fw_error(void)
 {
    if (g_errlog_ok || !g_trans_on)
       return;
-   if (g_err_table >= 0x800000UL && iwl_mem_rd(g_err_table, (ULONG FAR *)g_errlog, ERRLOG_DW) == 0)
+   if (g_err_table >= 0x400000UL && iwl_mem_rd(g_err_table, (ULONG FAR *)g_errlog, ERRLOG_DW) == 0)
       g_errlog_ok = 1;
-   if (g_umac_err_table >= 0x800000UL && iwl_mem_rd(g_umac_err_table, (ULONG FAR *)g_uerrlog, UERRLOG_DW) == 0)
+   if (g_umac_err_table >= 0x400000UL && iwl_mem_rd(g_umac_err_table, (ULONG FAR *)g_uerrlog, UERRLOG_DW) == 0)
       g_uerrlog_ok = 1;
    if (g_errlog_ok) {
       tstr("[iwl: firmware error id "); th32(g_errlog[1]); tstr(" data "); th32(g_errlog[7]); tcom(' ');

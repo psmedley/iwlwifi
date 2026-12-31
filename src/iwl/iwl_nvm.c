@@ -20,7 +20,7 @@
 UCHAR  g_nvm_chan[64];
 USHORT g_nvm_flags[64];                         /* NVM channel flags: 1 valid, 8 active, 200h 40 MHz, 400h 80 MHz */
 USHORT g_nvm_nchan;
-UCHAR  g_nvm_5ghz, g_nvm_11n, g_nvm_11ac, g_nvm_tx_ant, g_nvm_rx_ant, g_nvm_lar;
+UCHAR  g_nvm_5ghz, g_nvm_11n, g_nvm_11ac, g_nvm_tx_ant, g_nvm_rx_ant, g_nvm_lar, g_nvm_mimo_dis;
 USHORT g_nvm_version;
 
 static const UCHAR g_chan8000[51] = {
@@ -139,6 +139,7 @@ static int nvm_init_7000(void)
    sku = get16(b + 4);
    g_nvm_tx_ant = g_nvm_rx_ant = 0;                /* unknown: the firmware's PHY SKU decides                 */
    g_nvm_lar = 0;
+   g_nvm_mimo_dis = 0;
    g_nvm_5ghz = (UCHAR)((sku & 0x02UL) != 0);
    g_nvm_11n  = (UCHAR)((sku & 0x04UL) != 0);
    g_nvm_11ac = (UCHAR)((sku & 0x08UL) != 0);
@@ -191,6 +192,7 @@ int iwl_nvm_init_22000(void)
    g_nvm_5ghz = (UCHAR)((sku & 0x02UL) != 0);
    g_nvm_11n  = (UCHAR)((sku & 0x04UL) != 0);
    g_nvm_11ac = (UCHAR)((sku & 0x08UL) != 0);
+   g_nvm_mimo_dis = (UCHAR)((sku & 0x20UL) != 0);  /* NVM_MAC_SKU_FLAGS_MIMO_DISABLED (1x1 cards e.g. AX101) */
    g_nvm_nchan = 0;
    for (i = 0; i < 51; i++) {
       USHORT f;
@@ -264,6 +266,7 @@ int iwl_nvm_init(void)
    g_nvm_5ghz = (UCHAR)((sku & 0x02UL) != 0);
    g_nvm_11n  = (UCHAR)((sku & 0x04UL) != 0);
    g_nvm_11ac = (UCHAR)((sku & 0x08UL) != 0);
+   g_nvm_mimo_dis = 0;
 
    len = read_section(NVM_SECTION_REGULATORY);
    if (len < 102)

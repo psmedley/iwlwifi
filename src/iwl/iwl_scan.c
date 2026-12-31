@@ -105,7 +105,7 @@ static void fill_preq(UCHAR FAR *pr, USHORT nbands)
       b[k++] = 0x2C; b[k++] = 0x00;                /* SM power save disabled, short GI 20                   */
       b[k++] = 0x03;                               /* A-MPDU parameters                                     */
       b[k++] = 0xFF;                               /* rx MCS 0-7                                            */
-      b[k++] = (UCHAR)(((iwl_valid_rx_ant() & 3) == 3) ? 0xFF : 0x00);   /* rx MCS 8-15                       */
+      b[k++] = (UCHAR)(g_hw_nss >= 2 ? 0xFF : 0x00);                     /* rx MCS 8-15                       */
       for (i = 0; i < 21; i++) b[k++] = 0;
    }
    put16(pr + 4 + nbands * 4, s);                  /* common_data                                           */
@@ -313,9 +313,9 @@ int hw_scan(void)
 
    if (var == 1 || var == 2 || var == 4)
       iwl_mac_probe_add();                         /* a MAC context before the scan, as Linux has */
-   fmemcpy((UCHAR FAR *)g_scan_dump, r, 64);
    tlen = (USHORT)(base + 8 * g_fw.n_scan_channels + tlen);
 send:
+   fmemcpy((UCHAR FAR *)g_scan_dump, r, 64);
    g_scan_done = 0;
    sta_age();
    if (iwl_cmd1(WIDE_ID(LONG_GROUP, CMD_SCAN_REQ_UMAC), r, tlen))
