@@ -67,7 +67,7 @@ void   sta_poll(void);
 short  sta_rssi(void);
 int    sta_key_add(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx);
 int    sta_key_remove(USHORT pairwise, UCHAR idx);
-int    sta_tx(UCHAR FAR *eth, USHORT len);      /* NDIS data: 0 = queued, -1 = no link, -2 = busy            */
+int    sta_tx(const UCHAR FAR *eth, USHORT len);   /* NDIS/MAC32 data: 0 = queued, -1 = no link, -2 = busy */
 int    sta_eapol_tx(UCHAR FAR *eth, USHORT len);
 USHORT sta_eapol_count(void);
 USHORT sta_eapol_get(UCHAR FAR *dst, USHORT max);

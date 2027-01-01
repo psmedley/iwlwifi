@@ -45,6 +45,7 @@ void   hw_service(void);                        /* process completed work: never
 int    hw_wait(USHORT *flag, USHORT ms);        /* service until *flag != 0; 0 = set, -1 = timeout           */
 USHORT hw_pending(void);                        /* polling fall-back: a device interrupt cause is set          */
 ULONG  hw_work(void);                           /* changes whenever a service pass had work (polling fall-back) */
+extern USHORT g_rx_more;                        /* 1 = RX service hit its per-pass bound; more buffers remain */
 USHORT hw_irq(void);                            /* INTERRUPT TIME: 1 = ours (device interrupt masked)        */
 void   hw_hook(void);                           /* context hook: service, then unmask the device interrupt   */
 void   hw_status(void (*ps)(const char *), void (*ph)(ULONG v, USHORT digits), void (*nl)(void));
@@ -75,10 +76,12 @@ void   hw_txagg_stop(UCHAR tid);                /* the session ended (DELBA, lin
 int    hw_key_set(UCHAR FAR *key, USHORT klen, USHORT pairwise, UCHAR idx);   /* CCMP key; 0 = installed */
 int    hw_key_clear(USHORT pairwise, UCHAR idx);
 
-/* An 802.11 data frame: hdr = 802.11 header (24 bytes, To-DS), body = LLC/SNAP + payload.
- * flags: HWTX_PROTECT = encrypt with the pairwise key. Returns 0 queued, -2 busy. */
+/* An 802.11 data frame: hdr = 802.11 header (24/26 bytes, To-DS), llc = optional 6-byte SNAP prefix (llen 0 or 6),
+ * body = payload (read-only). flags: HWTX_PROTECT = encrypt with the pairwise key. Returns 0 queued, -2 busy. */
 #define HWTX_PROTECT    0x0001
 #define HWTX_EAPOL      0x0002
-int    hw_data_tx(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT flags);
+int    hw_data_tx(UCHAR FAR *hdr, USHORT hlen, const UCHAR FAR *llc, USHORT llen,
+                  const UCHAR FAR *body, USHORT blen, USHORT flags);
+int    hw_tx_has_room(void);                    /* 1 = active data TX queue has free room now                */
 
 #endif

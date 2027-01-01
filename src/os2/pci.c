@@ -227,6 +227,8 @@ void __cdecl dd_hook_c(void)
    hw_hook();
    g_in_hook = 0;
    ndis_hook_deliver();
+   if (g_rx_more)                                      /* rx_service hit its 128-buffer bound; drain next batch */
+      hook_arm();
    if (!g_irq_count) {                                 /* no interrupt on this machine: look again at once while frames keep coming (bounded) */
       if (hw_work() != w0) {
          g_chain = 1;

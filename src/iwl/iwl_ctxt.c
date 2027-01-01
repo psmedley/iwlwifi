@@ -160,14 +160,15 @@ void iwl9_rx_init(void)
 /* iwl_pcie_rx_handle: the used ring up to the device's closed index; each buffer goes back into the free ring */
 void iwl9_rx_service(void)
 {
-   USHORT hw, vid;
+   USHORT hw, vid, n = 0;
    UCHAR FAR *u, FAR *f;
 
+   g_rx_more = 0;
    hw = (USHORT)(get16(iwl_rbstat_ptr()) & 0x0FFF);
    hw &= (MQ_N - 1);
    if (hw == g_mq_rd)
       return;
-   while (g_mq_rd != hw) {
+   while (g_mq_rd != hw && n < 128) {                       /* bound one pass so rx_deliver runs outside g_svc_lock */
       u = DPTR(g_ubd);
       if (IWL_IS_AX210(g_cfg->family))
          vid = get16(u + g_mq_rd * 32 + 4);       /* rx_completion_desc_t.rbid                             */
@@ -194,7 +195,10 @@ void iwl9_rx_service(void)
          put32(f + g_mq_wr * 8 + 4, 0UL);
       }
       g_mq_wr = (USHORT)((g_mq_wr + 1) & (MQ_N - 1));
+      n++;
    }
+   if (g_mq_rd != hw)
+      g_rx_more = 1;
    if ((USHORT)(g_mq_wr & ~7) != g_mq_wra) {                /* the device is told in multiples of 8                  */
       g_mq_wra = (USHORT)(g_mq_wr & ~7);
       iwl_wr(RFH_Q_FRBDCB_WIDX_TRG, (ULONG)g_mq_wra);

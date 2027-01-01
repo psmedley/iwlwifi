@@ -710,6 +710,9 @@ int hw_up(void)
    if (g_boot_defer_irq) {
       g_irq_deferred = 1;
    } else {
+      iwl_set_mask(0UL);                          /* MAC32: mask card before irq_attach_msi */
+      iwl_wr(CSR_INT, 0xFFFFFFFFUL);
+      iwl_wr(CSR_FH_INT_STATUS, 0xFFFFFFFFUL);
       if (hook_init() || irq_hook())
          tstr("[iwl: no interrupt: polled]");
       else

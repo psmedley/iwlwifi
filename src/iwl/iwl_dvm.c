@@ -690,6 +690,9 @@ int iwl6_up(void)
    if (g_boot_defer_irq) {
       g_irq_deferred = 1;
    } else {
+      iwl_set_mask(0UL);                          /* MAC32: mask card before irq_attach_msi */
+      iwl_wr(CSR_INT, 0xFFFFFFFFUL);
+      iwl_wr(CSR_FH_INT_STATUS, 0xFFFFFFFFUL);
       if (hook_init() || irq_hook())
          tstr("[iwl6: no interrupt: polled]");
       else
@@ -1399,10 +1402,12 @@ int iwl6_ba(UCHAR tid, USHORT ssn, USHORT start)
 }
 
 /* ---- transmit (mgmt + data) ------------------------------------------------------------------------------ */
-static int dvm_tx_frame(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT protect, USHORT mgmt, USHORT eapol)
+static int dvm_tx_frame(UCHAR FAR *hdr, USHORT hlen, const UCHAR FAR *llc, USHORT llen,
+                        const UCHAR FAR *body, USHORT blen, USHORT protect, USHORT mgmt, USHORT eapol)
 {
    USHORT fl_irq = rt_irq_save();
    USHORT idx, pad, cmdlen, plen = 0, len, totlen;
+   USHORT totblen = (USHORT)(llen + blen);
    ULONG  ph, fl;
    UCHAR FAR *s;
    dvm_tx_cmd_t FAR *t;
@@ -1410,7 +1415,7 @@ static int dvm_tx_frame(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT ble
    USHORT is_5g = (USHORT)(g_rxon.chan > 14);
    UCHAR  sub = (UCHAR)(hdr[0] & 0xF0);
 
-   if ((USHORT)(blen + 8) > TX_SLOT_SZ - 256) {
+   if ((USHORT)(totblen + 8) > TX_SLOT_SZ - 256) {
       rt_irq_restore(fl_irq);
       return -3;
    }
@@ -1444,8 +1449,11 @@ static int dvm_tx_frame(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT ble
       t->security = 2;                            /* IWN_CIPHER_CCMP                                        */
       fmemcpy((UCHAR FAR *)t->key, (UCHAR FAR *)g_dvm_ptk, 16);
    }
-   fmemcpy(s + 256 + plen, body, blen);
-   plen = (USHORT)(plen + blen);
+   if (llen)
+      fmemcpy(s + 256 + plen, llc, llen);
+   if (blen)
+      fmemcpy(s + 256 + plen + llen, body, blen);
+   plen = (USHORT)(plen + totblen);
    len = (USHORT)(hlen + plen);
    totlen = (USHORT)(len + (protect ? 8 : 0));    /* 5000/6000 scheduler includes 8-byte CCMP MIC           */
 
@@ -1485,14 +1493,15 @@ int iwl6_mgmt_tx(UCHAR FAR *f, USHORT len)
 {
    if (len < 24 || !g_hw_ready)
       return -1;
-   return dvm_tx_frame(f, 24, f + 24, (USHORT)(len - 24), 0, 1, 0);
+   return dvm_tx_frame(f, 24, NULL, 0, f + 24, (USHORT)(len - 24), 0, 1, 0);
 }
 
-int iwl6_data_tx(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT flags)
+int iwl6_data_tx(UCHAR FAR *hdr, USHORT hlen, const UCHAR FAR *llc, USHORT llen,
+                 const UCHAR FAR *body, USHORT blen, USHORT flags)
 {
    if (!g_dvm_sta_on || !g_dvm_assoc)
       return -1;
-   return dvm_tx_frame(hdr, hlen, body, blen, (USHORT)((flags & HWTX_PROTECT) ? 1 : 0), 0,
+   return dvm_tx_frame(hdr, hlen, llc, llen, body, blen, (USHORT)((flags & HWTX_PROTECT) ? 1 : 0), 0,
                        (USHORT)((flags & HWTX_EAPOL) ? 1 : 0));
 }
 

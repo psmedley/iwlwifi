@@ -1000,9 +1000,11 @@ ULONG  g_addba_tx_fl, g_addba_tx_rate;
  * [0..1]=bc, [2..3]=st, [4]=mac_flags2, [5]=fc0, [6]=fc1, [7..12]=SA, [13..21]=body(9B) */
 UCHAR  g_rxact[8][22];
 USHORT g_rxact_n;
-static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT protect, USHORT mgmt);
+static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, const UCHAR FAR *llc, USHORT llen,
+                           const UCHAR FAR *body, USHORT blen, USHORT protect, USHORT mgmt);
 
-static int tx_frame(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT protect, USHORT mgmt)
+static int tx_frame(UCHAR FAR *hdr, USHORT hlen, const UCHAR FAR *llc, USHORT llen,
+                    const UCHAR FAR *body, USHORT blen, USHORT protect, USHORT mgmt)
 {
    USHORT fl = rt_irq_save();
    int    rc;
@@ -1011,24 +1013,26 @@ static int tx_frame(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, U
       rt_irq_restore(fl);
       return -2;
    }
-   rc = tx_frame_locked(hdr, hlen, body, blen, protect, mgmt);
+   rc = tx_frame_locked(hdr, hlen, llc, llen, body, blen, protect, mgmt);
    rt_lock_release(&g_hwtxlk);
    rt_irq_restore(fl);
    return rc;
 }
 
-static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT protect, USHORT mgmt)
+static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, const UCHAR FAR *llc, USHORT llen,
+                           const UCHAR FAR *body, USHORT blen, USHORT protect, USHORT mgmt)
 {
    static USHORT idx, qi;
    static ULONG  ph;
    UCHAR FAR *s;
    tx_cmd_t FAR *t;
    USHORT pad, cmdlen, plen = 0, len, qos = 0, sn = 0;
+   USHORT totblen = (USHORT)(llen + blen);
    ULONG  fl;
    UCHAR  sub = (UCHAR)(hdr[0] & 0xF0);
    int    rc;
 
-   if ((USHORT)(blen + 8) > TX_SLOT_SZ - 256)
+   if ((USHORT)(totblen + 8) > TX_SLOT_SZ - 256)
       return -3;
    qi = QI_BE;
    if (!mgmt && hlen == 26 && (hdr[0] & 0x80)) {   /* QoS data (TID 0): a sequence number of our own          */
@@ -1061,7 +1065,7 @@ static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT 
       s[0] = CMD_TX;
       s[2] = (UCHAR)idx;
       s[3] = (UCHAR)iwl_txq_qid(qi);
-      put16(s + 4, (USHORT)(hlen + blen));
+      put16(s + 4, (USHORT)(hlen + totblen));
       fl = protect ? 0UL : 2UL;                    /* ENCRYPT_DIS unless the hardware encrypts (it adds the CCMP header)  */
       if (mgmt) {
          if (!g_assoc_on || !g_ax_tlc || g_ax_mgmt)
@@ -1076,7 +1080,8 @@ static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT 
          rate = 0UL;                               /* data: the firmware's rate scaling (TLC) chooses        */
       } else {
          fl |= 1UL;
-         if (blen >= 8 && body[6] == 0x88 && body[7] == 0x8E) {
+         if ((llen == 6 && blen >= 2 && body[0] == 0x88 && body[1] == 0x8E) ||
+             (llen == 0 && blen >= 8 && body[6] == 0x88 && body[7] == 0x8E)) {
             fl |= 4UL;
             rate = g_mgmt_rate;                    /* AX200TLC=0: EAPOL at the lowest rate, as the firmware would */
          } else
@@ -1092,7 +1097,10 @@ static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT 
          put32(s + 20, rate);
       }
       fmemcpy(s + hdroff, hdr, hlen);
-      fmemcpy(s + 256, body, blen);
+      if (llen)
+         fmemcpy(s + 256, llc, llen);
+      if (blen)
+         fmemcpy(s + 256 + llen, body, blen);
       if (mgmt && blen >= 2 && body[0] == 3 && body[1] == 0) {
          g_addba_tx_qid = iwl_txq_qid(qi);
          g_addba_tx_idx = idx;
@@ -1101,9 +1109,9 @@ static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT 
          g_addba_tx_pend = 1;
       }
       g_txlog[g_txlog_n & 15][0] = (USHORT)((idx << 8) | hdr[0]);   /* TXLOG: ring index, frame control, length, kind */
-      g_txlog[g_txlog_n & 15][1] = (USHORT)(hlen + blen);
+      g_txlog[g_txlog_n & 15][1] = (USHORT)(hlen + totblen);
       g_txlog_n++;
-      return iwl_txq_kick(qi, idx, cmdlen, blen, (USHORT)(hlen + blen), 1);
+      return iwl_txq_kick(qi, idx, cmdlen, totblen, (USHORT)(hlen + totblen), 1);
    }
    cmdlen = (USHORT)(4 + sizeof(tx_cmd_t) + hlen + pad);
    fmemset(s, 0, cmdlen);
@@ -1124,8 +1132,11 @@ static int tx_frame_locked(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT 
       t->sec_ctl = TX_CMD_SEC_CCM;
       fmemcpy((UCHAR FAR *)t->key, (UCHAR FAR *)g_ptk, 16);
    }
-   fmemcpy(s + 256 + plen, body, blen);
-   plen = (USHORT)(plen + blen);
+   if (llen)
+      fmemcpy(s + 256 + plen, llc, llen);
+   if (blen)
+      fmemcpy(s + 256 + plen + llen, body, blen);
+   plen = (USHORT)(plen + totblen);
    len = (USHORT)(hlen + plen);
    t->len = len;
    fl = TX_CMD_FLG_ACK | TX_CMD_FLG_BT_DIS;
@@ -1161,18 +1172,31 @@ int hw_mgmt_tx(UCHAR FAR *f, USHORT len)
       return iwl6_mgmt_tx(f, len);
    if (len < 24 || !g_hw_ready)
       return -1;
-   return tx_frame(f, 24, f + 24, (USHORT)(len - 24), 0, 1);
+   return tx_frame(f, 24, NULL, 0, f + 24, (USHORT)(len - 24), 0, 1);
 }
 
-int hw_data_tx(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT flags)
+int hw_data_tx(UCHAR FAR *hdr, USHORT hlen, const UCHAR FAR *llc, USHORT llen,
+               const UCHAR FAR *body, USHORT blen, USHORT flags)
 {
    if (IWL_IS_3945(g_cfg->family))
-      return iwl39_data_tx(hdr, hlen, body, blen, flags);
+      return iwl39_data_tx(hdr, hlen, llc, llen, body, blen, flags);
    if (IWL_IS_DVM(g_cfg->family))
-      return iwl6_data_tx(hdr, hlen, body, blen, flags);
+      return iwl6_data_tx(hdr, hlen, llc, llen, body, blen, flags);
    if (!g_sta_on || !g_assoc_on)
       return -1;
-   return tx_frame(hdr, hlen, body, blen, (USHORT)((flags & HWTX_PROTECT) ? 1 : 0), 0);
+   return tx_frame(hdr, hlen, llc, llen, body, blen, (USHORT)((flags & HWTX_PROTECT) ? 1 : 0), 0);
+}
+
+int hw_tx_has_room(void)
+{
+   USHORT qi;
+
+   if (!g_cfg || !g_hw_ready)
+      return 0;
+   if (IWL_IS_3945(g_cfg->family))
+      return iwl39_tx_has_room();
+   qi = (USHORT)((iwl_txq_present(QI_AGG) && iwl_txq_qid(QI_AGG) != 0xFFFF) ? QI_AGG : QI_BE);
+   return iwl_txq_queued(qi) < TX_SLOTS - 1;
 }
 
 /* AX200: a compressed block-ack notification (COMPRESSED_BA_RES v4): the ring indices of our queue up to which the A-MPDU frames are done. */

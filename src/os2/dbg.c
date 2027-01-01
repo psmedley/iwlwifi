@@ -18,7 +18,7 @@ void   put32(UCHAR *p, ULONG v)             { p[0] = (UCHAR)v; p[1] = (UCHAR)(v 
 USHORT get16(UCHAR *p)                      { return (USHORT)(p[0] | ((USHORT)p[1] << 8)); }
 ULONG  get32(UCHAR *p)                      { return (ULONG)p[0] | ((ULONG)p[1] << 8) | ((ULONG)p[2] << 16) | ((ULONG)p[3] << 24); }
 
-void fmemcpy(UCHAR *d, UCHAR *s, USHORT n)  { if (n) rt_movmem(d, s, n); }
+void fmemcpy(UCHAR *d, const UCHAR *s, USHORT n) { if (n) rt_movmem(d, s, n); }
 void fmemset(UCHAR *d, UCHAR c, USHORT n)   { if (n) rt_setmem(d, c, n); }
 
 int fmemeq(UCHAR *a, UCHAR *b, USHORT n)
