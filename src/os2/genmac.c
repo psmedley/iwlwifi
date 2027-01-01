@@ -537,7 +537,7 @@ void dd_genmac_ioctl(RP_GENIOCTL *rp)
 
 void dd_shutdown(void)
 {
-   if (g_hw_ready) {
+   if (g_hw_ready || g_hw_state) {
       nic_lock();
       hw_down();
       nic_unlock();

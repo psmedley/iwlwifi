@@ -1787,6 +1787,9 @@ int iwl39_up(void)
    if (g_boot_defer_irq) {
       g_irq_deferred = 1;
    } else {
+      mmio_wr(WPI_MASK, 0UL);                     /* MAC32: mask card before irq_attach_msi */
+      mmio_wr(WPI_INT, 0xFFFFFFFFUL);
+      mmio_wr(WPI_FH_INT, 0xFFFFFFFFUL);
       if (hook_init() || irq_hook())
          tstr("[iwl39: no interrupt: polled]");
       else
@@ -2129,11 +2132,13 @@ int iwl39_key_clear(USHORT pairwise, UCHAR idx)
 }
 
 /* ---- transmit (mgmt + data on ring 0) -------------------------------------------------------------------- */
-static int wpi_tx_frame(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen,
+static int wpi_tx_frame(UCHAR FAR *hdr, USHORT hlen, const UCHAR FAR *llc, USHORT llen,
+                        const UCHAR FAR *body, USHORT blen,
                         USHORT protect, USHORT mgmt, USHORT eapol)
 {
    USHORT         fl_irq;
    USHORT         cur, slot, cmdlen, plen = 0;
+   USHORT         totblen = (USHORT)(llen + blen);
    UCHAR         *s;
    ULONG          sph, txfl;
    wpi_cmd_data_t *tx;
@@ -2141,7 +2146,7 @@ static int wpi_tx_frame(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT ble
    USHORT         is_5g = (USHORT)(g_wpi_rxon.chan > 14);
    UCHAR          sub = (UCHAR)(hdr[0] & 0xF0);
 
-   if ((USHORT)(blen + 8) > WPI_TX_SLOT_SZ - 256)
+   if ((USHORT)(totblen + 8) > WPI_TX_SLOT_SZ - 256)
       return -3;
 
    fl_irq = rt_irq_save();
@@ -2182,9 +2187,11 @@ static int wpi_tx_frame(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT ble
       tx->security = WPI_CIPHER_CCMP;
       fmemcpy((UCHAR FAR *)tx->key, (UCHAR FAR *)g_wpi_ptk, 16);
    }
+   if (llen)
+      fmemcpy((UCHAR FAR *)(s + 256 + plen), llc, llen);
    if (blen)
-      fmemcpy((UCHAR FAR *)(s + 256 + plen), body, blen);
-   plen = (USHORT)(plen + blen);
+      fmemcpy((UCHAR FAR *)(s + 256 + plen + llen), body, blen);
+   plen = (USHORT)(plen + totblen);
 
    txfl = WPI_TX_AUTO_SEQ | WPI_TX_BT_DISABLE;
    if (!(hdr[4] & 1))
@@ -2233,15 +2240,21 @@ int iwl39_mgmt_tx(UCHAR FAR *f, USHORT len)
 {
    if (len < 24 || !g_hw_ready)
       return -1;
-   return wpi_tx_frame(f, 24, f + 24, (USHORT)(len - 24), 0, 1, 0);
+   return wpi_tx_frame(f, 24, NULL, 0, f + 24, (USHORT)(len - 24), 0, 1, 0);
 }
 
-int iwl39_data_tx(UCHAR FAR *hdr, USHORT hlen, UCHAR FAR *body, USHORT blen, USHORT flags)
+int iwl39_data_tx(UCHAR FAR *hdr, USHORT hlen, const UCHAR FAR *llc, USHORT llen,
+                  const UCHAR FAR *body, USHORT blen, USHORT flags)
 {
    if (!g_wpi_sta_on || !g_wpi_assoc)
       return -1;
-   return wpi_tx_frame(hdr, hlen, body, blen, (USHORT)((flags & HWTX_PROTECT) ? 1 : 0), 0,
+   return wpi_tx_frame(hdr, hlen, llc, llen, body, blen, (USHORT)((flags & HWTX_PROTECT) ? 1 : 0), 0,
                        (USHORT)((flags & HWTX_EAPOL) ? 1 : 0));
+}
+
+int iwl39_tx_has_room(void)
+{
+   return g_wpi_tx_queued < WPI_TX_SLOTS - 2;
 }
 
 /* ---- status text (copy \DEV\WRND32$ status.txt) ---------------------------------------------------------- */

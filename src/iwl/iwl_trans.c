@@ -180,6 +180,7 @@ ULONG  g_sku_id[3];
 ULONG  g_intmask;
 static USHORT g_trans_on;                       /* registers mapped, device powered: interrupts may be ours */
 USHORT g_irq_masked;
+USHORT g_rx_more;                               /* 1 = rx_service stopped at its per-pass bound */
 static USHORT g_auxq, g_dataq;
 void   iwl_cmd_answer(USHORT code, UCHAR idx, UCHAR flags, UCHAR FAR *p, USHORT len);                  /* DQA: aux 1, data 5..8; legacy: aux 15, data 0..3       */
 extern ULONG g_join_ms, g_crash_after;
@@ -533,9 +534,10 @@ void iwl_rx_buffer(USHORT i)
 
 static void rx_service(void)
 {
-   USHORT hw, wp;
+   USHORT hw, wp, n = 0;
    UCHAR FAR *d;
 
+   g_rx_more = 0;
    if (!g_trans_on)
       return;
    if (g_cfg->family >= IWL_FAM_9000) {            /* multi-queue receive              */
@@ -547,13 +549,16 @@ static void rx_service(void)
    if (hw == g_rxcur)
       return;
    d = DPTR(g_rbd);
-   while (g_rxcur != hw) {
+   while (g_rxcur != hw && n < 128) {              /* bound one pass so rx_deliver runs outside g_svc_lock */
       rx_buffer(g_rxcur);
       d = DPTR(g_rbd);
       /* the buffer goes back RX_NBUF descriptors ahead */
       put32(d + ((g_rxcur + RX_NBUF) & (RX_RING_COUNT - 1)) * 4, rxbuf_phys(g_rxcur) >> 8);
       g_rxcur = (USHORT)((g_rxcur + 1) & (RX_RING_COUNT - 1));
+      n++;
    }
+   if (g_rxcur != hw)
+      g_rx_more = 1;
    wp = (USHORT)((g_rxcur + RX_NBUF) & (RX_RING_COUNT - 1));
    iwl_wr(FH_RSCSR_CHNL0_WPTR, (ULONG)(wp & ~7));
 }
@@ -664,7 +669,7 @@ void hw_hook(void)
    }
    hw_service();
    rs_tick();
-   if (g_irq_masked && g_trans_on) {
+   if (g_irq_masked && g_trans_on && !g_rx_more) {
       g_irq_masked = 0;
       iwl_wr(CSR_INT_MASK, g_intmask);
    }

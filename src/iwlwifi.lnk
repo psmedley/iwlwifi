@@ -16,6 +16,9 @@ import DOSCHGFILEPTR           DOSCALLS.58
 import DOSDEVIOCTL             DOSCALLS.53
 import DosFlatDS               DOSCALLS.370
 
+import KernAllocSpinLock       KEE.10
+import KernAcquireSpinLock     KEE.12
+import KernReleaseSpinLock     KEE.13
 import KernBlock               KEE.30
 import KernWakeup              KEE.31
 import KernCopyIn              KEE.50

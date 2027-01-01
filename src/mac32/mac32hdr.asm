@@ -19,6 +19,13 @@
 ;           - Every other request: mac32_strategy(&mac32_card, rp) with a
 ;             flat rp; its result is the packet's status. Until
 ;             mac32_init has returned 0 the template answers 810Ch itself.
+;           A second DEVICE= line of the same driver is its second card:
+;           MAC32$ registers it as NAME2$ (then NAME3$, to NAME9$) and
+;           gives the name back; the device header and mac32_card have it
+;           then. In the file the header's name is MAC32IN$ for every MAC;
+;           no driver keeps it, so no load meets another one's. The second
+;           card's PROTOCOL.INI section has DRIVERNAME = NAME2$. A PROTMAN
+;           before 2026-12-29 refuses the second load.
 ; Option  : MAC32_EXT (mac32cfg.inc), another addition of the iwlwifi MAC (0BSD): Resource Manager registration, which MAC32
 ;           does not offer: an IDC call into a 16-bit driver (RESMGR$),
 ;           so INITCOMPLETE makes it here, driven by the 32-bit code: mac32_extpre( m, ext ) finds the two drivers and
@@ -87,6 +94,10 @@
 ;   2026-12-25  MG  MAC32_FAILCALLS (optional).
 ;   2026-12-25  MG  MAC32_FAILCALLS equ 0 is off, too.
 ;   2026-12-26  MG  MAC32_FIRMWARE (optional).
+;   2026-12-29  MG  A second card of the same driver: the registration gives
+;                   back the name the card got (NAME2$ for a second
+;                   DEVICE= line), and the device header takes it; it is
+;                   MAC32IN$ until then.
 ;**************************************************************************
 
         .386p
@@ -114,6 +125,7 @@ MAC32_IOC_FWNAME equ    72h             ; the template's own from here on
 MAC32_IOC_FWBEGIN equ   73h
 MAC32_IOC_FWDATA equ    74h
 MAC32_IOC_FWEND equ     75h
+MAC32_IOC_REGNEXT equ   76h             ; mac32.h
 FW_NAMELEN      equ     128             ; MAC32_FW_NAMELEN
 FW_PATHLEN      equ     260             ; the longest path, with its NUL
 FW_PIECE        equ     16384           ; one read
@@ -156,7 +168,10 @@ devhdr  dd      -1                      ; the only header
                                         ; generic IOCtl
         dw      offset strategy_entry
         dw      0                       ; no IDC
-        db      MAC32_DEVNAME
+devname db      'MAC32IN$'              ; until init knows the name: OS/2
+                                        ; refuses a driver, before its INIT,
+                                        ; whose name a loaded one has, so a
+                                        ; second load never got to INIT
         dw      4 dup (0)
         dd      10h                     ; capabilities: InitComplete
 devhlp  dd      0
@@ -507,14 +522,32 @@ in_cpend:
         jmp     in_fail
 
 in_open:
-        push    word ptr 0              ; DosDevIOCtl( NULL, &cardflat,
-        push    word ptr 0              ;   70h, 81h, h )
+        push    ds                      ; DosDevIOCtl( m_name, &cardflat,
+        push    offset m_name           ;   76h, 81h, h )
+        push    ds
+        push    offset cardflat
+        push    word ptr MAC32_IOC_REGNEXT
+        push    word ptr MAC32_IOC_CAT
+        push    hfile
+        call    DOSDEVIOCTL
+        cmp     al, 3                   ; a PROTMAN that does not know it
+        je      in_reg70                ;   (8103h: FF03h or 22)
+        cmp     al, 22
+        jne     in_reg
+in_reg70:
+        push    word ptr 0              ; the same with 70h, no data
+        push    word ptr 0
         push    ds
         push    offset cardflat
         push    word ptr MAC32_IOC_REGISTER
         push    word ptr MAC32_IOC_CAT
         push    hfile
         call    DOSDEVIOCTL
+in_reg:
+        mov     ebx, dword ptr m_name   ; the name MAC32$ gave the card
+        mov     dword ptr devname, ebx
+        mov     ebx, dword ptr m_name + 4
+        mov     dword ptr devname + 4, ebx
 IF MAC32_FIRMWARE
         or      ax, ax
         jnz     in_nofw                 ; refused: no files

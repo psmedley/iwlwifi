@@ -55,7 +55,14 @@ typedef struct {
 } KEEVMPageList;
 #pragma pack(pop)
 
+typedef struct {
+   unsigned char sl[4];
+} SpinLock_t;
+
 /* KEE ordinals imported via iwlwifi.lnk */
+extern void   __syscall KernAllocSpinLock(SpinLock_t *sl);
+extern void   __syscall KernAcquireSpinLock(SpinLock_t *sl);
+extern void   __syscall KernReleaseSpinLock(SpinLock_t *sl);
 extern APIRET __syscall KernBlock(unsigned long id, unsigned long timeout, unsigned long flags,
                                   void *ptr, unsigned long *retdata);
 extern APIRET __syscall KernWakeup(unsigned long id, unsigned long flags, unsigned long *ptr,

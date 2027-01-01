@@ -28,7 +28,7 @@ void   put16(UCHAR *p, USHORT v);
 void   put32(UCHAR *p, ULONG v);
 USHORT get16(UCHAR *p);
 ULONG  get32(UCHAR *p);
-void   fmemcpy(UCHAR *d, UCHAR *s, USHORT n);
+void   fmemcpy(UCHAR *d, const UCHAR *s, USHORT n);
 void   fmemset(UCHAR *d, UCHAR c, USHORT n);
 int    fmemeq(UCHAR *a, UCHAR *b, USHORT n);
 

@@ -58,6 +58,12 @@
  *      ops statically. PROTMAN checks them, sets svc and stack, and
  *      keeps the module's PROTOCOL.INI section for svc->ini_get. Without
  *      MAC32$, or when it refuses, INIT fails and the MAC is unloaded.
+ *      A second card is a second DEVICE= line: PROTMAN writes NAME2$
+ *      (NAME3$, ...) into m->name of the later loads, and the MAC's
+ *      device gets that name, too. The MAC does nothing for it; it must
+ *      only not count on m->name being the name it was built with.
+ *      A name has 8 characters at most, with the $; a longer one is
+ *      refused.
  *   2. INITCOMPLETE (ring 0): the template calls mac32_init(m, args):
  *      the MAC finds and sets up its card with svc (pci_find, mmio_map,
  *      dma_alloc, irq_attach) and fills perm_addr, cur_addr, max_frame
@@ -132,6 +138,19 @@
  *     CRC). 0: taken (copied or queued; the stack may reuse the buffer
  *     at once). MAC32_BUSY: no room; the MAC calls svc->tx_ready when
  *     there is room again. MAC32_NOLINK: dropped, no link.
+ *   - The frame is read-only: it may be the stack's own buffer (it is
+ *     for a frame in one piece). It must be unchanged when transmit
+ *     returns, above all with MAC32_BUSY: the stack sends the same bytes
+ *     again later. A MAC that builds another header (Wi-Fi) does so in
+ *     its own memory.
+ *   - svc->tx_ready means "there is room now", not "try again": the
+ *     stack then calls transmit again soon, not from inside tx_ready,
+ *     without checking anything itself. Call it after a MAC32_BUSY when the
+ *     card has given room back, not on every pass: with the queue still
+ *     full it is refused again, and the two go round in a loop that
+ *     costs CPU time. A card may report sent frames in more than one
+ *     way (Wi-Fi with aggregation: a block-ack notification, later than
+ *     the answer to the send): count each that frees room.
  *   - It can be called on any CPU, also from inside svc->rx_deliver.
  *     It must not block. A MAC that finds its own lock
  *     taken by the same CPU returns MAC32_BUSY.
@@ -194,6 +213,9 @@
  *                   a review: the two stacks, late calls,
  *                   SHUTDOWN, counters, ini_get, dma_alloc, mmio_map.
  *   2026-12-26  MG  1.2: firmware files: fw_name, file_get, file_free.
+ *   2026-12-29  MG  Notes: a second card of one driver (NAME2$).
+ *   2026-12-30  MG  Notes, Transmit: the frame is read-only; when to call
+ *                   tx_ready (from a driver author's report).
  */
 
 #ifndef MAC32_H
@@ -215,10 +237,14 @@
 #define MAC32_VERSION 0x0102 /* 1.2 */
 
 /* the registration IOCtl on \DEV\MAC32$ (template header, at INIT):
-   parameter = the flat address of struct mac32 (4 bytes), no data */
+   parameter = the flat address of struct mac32 (4 bytes), no data;
+   a name in use is refused. REGNEXT: data = 8 bytes for the name the card
+   gets, NAME2$ when NAME$ is in use; a PROTMAN before 1.0.0.20 does not
+   know it, and the template then sends REGISTER */
 #define MAC32_DEVICE "\\DEV\\MAC32$"
 #define MAC32_IOC_CAT 0x81
 #define MAC32_IOC_REGISTER 0x70
+#define MAC32_IOC_REGNEXT 0x76
 
 /* transmit's results */
 #define MAC32_OK 0
@@ -293,7 +319,7 @@ struct mac32_ops
  *   rx_put       a frame of len bytes is in buffer h: queued
  *   rx_free      buffer h is not used after all
  *   rx_deliver   hand the queued frames to the stack
- *   tx_ready     room to send again after MAC32_BUSY
+ *   tx_ready     there is room now, after a MAC32_BUSY (see Notes)
  *   link         link up (1) or down (0) and its speed in bit/s; on each
  *                change and once after open. Wifi: up = associated (and
  *                keyed)

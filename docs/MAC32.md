@@ -72,9 +72,15 @@ The template and header are 0.5's (`MAC32_BANNER` is set; `MAC32_FAILCALLS` is n
 
 ## Lesson: the transmit frame belongs to the stack
 
-`ops->transmit` gets a pointer into the stack's own buffer, and the stack sends the same frame again after `MAC32_BUSY`.
+`ops->transmit` gets a pointer into the stack's own buffer (`const void *frame`), and the stack sends the same frame again after `MAC32_BUSY`.
 The NDIS 2 build copied the frame into its own bounce buffer first, so the core's `eth_to_llc` could overwrite
 `eth[6..11]` (the SNAP header) in place. Under MAC32 that damaged the frame: a frame sent again after BUSY went out with the
 transmitter address `AA:AA:03:00:00:00` and was never acknowledged. On a 2.4 GHz link with a full transmit queue this cut a
-download from 9 MB/s to 1 MB/s (Intel 8260, T470s). The core now saves and restores those 6 bytes around the call. A driver
-that edits the frame in place must put it back before it returns, also when it returns BUSY.
+download from 9 MB/s to 1 MB/s (Intel 8260, T470s). Per Draft 0.9, `eth_to_llc` now writes the 6-byte SNAP prefix into a
+separate stack array passed to `hw_data_tx`, so `frame` is strictly read-only and never modified.
+
+## Draft 0.9 sync
+
+- Synced `src/mac32/mac32.h` and `src/mac32/mac32hdr.asm` to Draft 0.9 (`MAC32IN$` initial header name, `MAC32_IOC_REGNEXT` `0x76` with fallback to `0x70` for a second card, keeping `MAC32_EXT`), plus `INSTANCE` / `m->name` card selection and `m->name` in boot log messages.
+- `txdone_mark()` counts only freeing TX completions (`g_tx_ok`, `g_tx_fail`, `g_txa_ba`, `g_txa_resp1` — not `g_txa_ampdu_resp`), samples before `sta_tx()`, checks `hw_tx_has_room()`, and guards `m->stats` and `g_txwait` with a KEE spinlock (`KernAllocSpinLock`/`KernAcquireSpinLock`/`KernReleaseSpinLock`) with interrupts off.
+- Bounded `rx_service()` / `iwl9_rx_service()` to 128 RX buffers per defer pass (keeping interrupts masked when `g_rx_more`) so `SVC->rx_deliver()` runs from `m32_finish()` with no locks held; clamped `rx_eth()` to 14..1514 bytes; gated `ndis_rx_get()` on `g_opened`; synced `rx_crc_err`/`rx_err` into `m->stats`; masked the card before `irq_attach_msi` / `irq_detach`.

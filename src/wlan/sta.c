@@ -865,22 +865,26 @@ static USHORT llc_to_eth(UCHAR FAR *llc, USHORT plen, UCHAR FAR *eth, USHORT FAR
    return (USHORT)(plen + 2);
 }
 
-/* An Ethernet frame -> the LLC part of an 802.11 data frame: eth[6..11] may be overwritten (SNAP header). Returns
- * the start of the part to send; its length is *blen. */
-static UCHAR FAR *eth_to_llc(UCHAR FAR *eth, USHORT len, USHORT FAR *blen, USHORT FAR *is8023)
+/* An Ethernet frame -> the LLC part of an 802.11 data frame without modifying eth (read-only).
+ * Writes an optional 6-byte SNAP prefix into snap[0..5] (*slen = 6 for Ethernet II, 0 for IEEE 802.3)
+ * and returns the start of the remaining payload inside eth (length *blen). */
+static const UCHAR FAR *eth_to_llc(const UCHAR FAR *eth, USHORT len, UCHAR FAR *snap, USHORT FAR *slen,
+                                   USHORT FAR *blen, USHORT FAR *is8023)
 {
    USHORT et = (USHORT)((eth[12] << 8) | eth[13]);
 
    *is8023 = 0;
    if (et < 0x0600) {                                  /* IEEE 802.3: already has its LLC header              */
       *is8023 = 1;
+      *slen = 0;
       *blen = (USHORT)(len - 14);
       return eth + 14;
    }
-   eth[6] = 0xAA; eth[7] = 0xAA; eth[8] = 0x03; eth[9] = 0; eth[10] = 0;
-   eth[11] = (UCHAR)((et == 0x80F3 || et == 0x8137) ? 0xF8 : 0x00);
-   *blen = (USHORT)(len - 6);
-   return eth + 6;
+   snap[0] = 0xAA; snap[1] = 0xAA; snap[2] = 0x03; snap[3] = 0; snap[4] = 0;
+   snap[5] = (UCHAR)((et == 0x80F3 || et == 0x8137) ? 0xF8 : 0x00);
+   *slen = 6;
+   *blen = (USHORT)(len - 12);
+   return eth + 12;
 }
 /* LLC_END */
 
@@ -916,6 +920,10 @@ static void rx_eth(UCHAR FAR *eth, USHORT len)
    void *h;
    UCHAR FAR *d;
 
+   if (len < 14 || len > 1514) {                       /* MAC32 max_frame is 1514: never overrun stack buffer */
+      g_rx_drop[6]++;
+      return;
+   }
    if (eth[12] == 0x88 && eth[13] == 0x8E) {           /* EAPOL: to the supplicant, never to the stack      */
       g_rx_eapol++;
       if (g_eqn >= EQ_N || len > EQ_SZ) {
@@ -1311,7 +1319,7 @@ void sta_rx_frame(UCHAR FAR *f, USHORT len, UCHAR chan, short rssi, USHORT rxfla
 /* eth: an Ethernet frame the caller lets us modify (bytes 6..11 become the LLC/SNAP header). */
 static USHORT g_txlk;                                  /* NDIS TransmitChain may run at interrupt time, on any CPU */
 
-static int tx_eth(UCHAR FAR *eth, USHORT len, USHORT flags)
+static int tx_eth(const UCHAR FAR *eth, USHORT len, USHORT flags)
 {
    int    rc;
    USHORT fl, hl;
@@ -1342,21 +1350,19 @@ static int tx_eth(UCHAR FAR *eth, USHORT len, USHORT flags)
    } else
       seq_put((UCHAR FAR *)g_hdr);
    {
-      USHORT blen, n8023;
-      UCHAR sv[6];
-      UCHAR FAR *body;
+      USHORT slen, blen, totblen, n8023;
+      UCHAR  snap[6];
+      const UCHAR FAR *body;
 
-      fmemcpy((UCHAR FAR *)sv, eth + 6, 6);            /* eth_to_llc overwrites eth[6..11]; the frame belongs to the stack (MAC32), which sends it again after BUSY */
-      body = eth_to_llc(eth, len, &blen, &n8023);
+      body = eth_to_llc(eth, len, (UCHAR FAR *)snap, &slen, &blen, &n8023);
       g_tx_8023 += n8023;
-      if (blen < 3 || blen > 1536) {                   /* an 802.3 frame without an LLC header, or too long    */
-         fmemcpy(eth + 6, (UCHAR FAR *)sv, 6);
+      totblen = (USHORT)(slen + blen);
+      if (totblen < 3 || totblen > 1536) {             /* an 802.3 frame without an LLC header, or too long    */
          rt_lock_release(&g_txlk);
          rt_irq_restore(fl);
          return -1;
       }
-      rc = hw_data_tx((UCHAR FAR *)g_hdr, hl, body, blen, flags);   /* copies the body into the transmit slot */
-      fmemcpy(eth + 6, (UCHAR FAR *)sv, 6);
+      rc = hw_data_tx((UCHAR FAR *)g_hdr, hl, (const UCHAR FAR *)snap, slen, body, blen, flags);
    }
    rt_lock_release(&g_txlk);
    rt_irq_restore(fl);
@@ -1367,7 +1373,7 @@ static int tx_eth(UCHAR FAR *eth, USHORT len, USHORT flags)
    return rc;
 }
 
-int sta_tx(UCHAR FAR *eth, USHORT len)
+int sta_tx(const UCHAR FAR *eth, USHORT len)
 {
    if (!g_joined)
       return -1;

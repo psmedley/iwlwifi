@@ -17,6 +17,7 @@
  */
 #include "drv.h"
 #include "mac32.h"
+#include "kee.h"
 
 /* ---- the card ----------------------------------------------------------------------------------- */
 static void     MAC32_CALL m32_defer(struct mac32 *m);
@@ -78,12 +79,30 @@ ULONG  g_lat_sum, g_busy_tot, g_busy_win, g_win_t;
 static volatile UCHAR *g_bar0_va;
 ULONG                  g_pci_loc;
 static ULONG           g_irq_t;
-extern USHORT g_tx_ok, g_tx_fail, g_txrlog_n;
+extern USHORT g_tx_ok, g_tx_fail, g_rx_crc, g_rx_decfail;
 USHORT g_txwait_slow;                                   /* defer passes that found the TX queue still full */
-static USHORT          g_txwait_mark;
-extern USHORT g_txa_ba, g_txa_ampdu_resp, g_txa_resp1;                 /* aggregated transmit: completions arrive as block-ack notifications / A-MPDU responses, not in g_tx_ok */
-static USHORT txdone_mark(void) { return (USHORT)(g_tx_ok + g_tx_fail + g_txrlog_n + g_txa_ba + g_txa_ampdu_resp + g_txa_resp1); }
+static USHORT          g_txwait_mark, g_rxcrc_last, g_rxerr_last;
+extern USHORT g_txa_ba, g_txa_resp1;                    /* aggregated transmit: completions that free ring room (block-ack / single-frame response, not A-MPDU TX_RSP) */
+static USHORT txdone_mark(void) { return (USHORT)(g_tx_ok + g_tx_fail + g_txa_ba + g_txa_resp1); }
 static USHORT          g_opened, g_dfr, g_redo, g_linkpend, g_link_up, g_link_known, g_txwait;
+static SpinLock_t      g_stlk;                          /* KEE spinlock (interrupts off): m->stats and g_txwait */
+static USHORT          g_stlk_ok;
+
+static USHORT st_lock(void)
+{
+   USHORT fl = rt_irq_save();
+
+   if (g_stlk_ok)
+      KernAcquireSpinLock(&g_stlk);
+   return fl;
+}
+
+static void st_unlock(USHORT fl)
+{
+   if (g_stlk_ok)
+      KernReleaseSpinLock(&g_stlk);
+   rt_irq_restore(fl);
+}
 #define M32_RXMAX  256
 static USHORT          g_rxpend, g_in_deliver;
 static UCHAR          *g_rx_last;
@@ -125,11 +144,20 @@ void pci_cfg_wr16(UCHAR reg, USHORT v)
 #define PCI_CMD_MASTER  0x0004
 #define PCI_CMD_INTXDIS 0x0400
 
-/* The adapter: every device id the back end knows, every instance of it, the first one hw_pci_match accepts. */
+/* The adapter: every device id the back end knows, taking the requested instance (1-based: INSTANCE in
+ * PROTOCOL.INI, or the trailing digit before '$' in m->name for a second card e.g. WRND322$). */
+static long ini_num(const char *key);
+
 int pci_find(void)
 {
-   USHORT i;
+   USHORT i, want = 1, seen = 0;
    UCHAR  idx;
+   long   w;
+
+   if (mac32_card.name[6] >= '2' && mac32_card.name[6] <= '9')
+      want = (USHORT)(mac32_card.name[6] - '0');
+   if ((w = ini_num("INSTANCE")) >= 1 && w <= 8)
+      want = (USHORT)w;
 
    for (i = 0;; i++) {
       USHORT dev = hw_pci_dev_id(i);
@@ -145,6 +173,8 @@ int pci_find(void)
          SVC->pci_read(M, loc, 0x2C, 4, &sub);
          if (!hw_pci_match(0x8086, dev, (USHORT)(sub & 0xFFFFUL), (USHORT)(sub >> 16)))
             continue;
+         if (++seen < want)
+            continue;
          g_pci_loc    = loc;
          g_pci_bdf    = (USHORT)loc;
          g_pci_ven    = 0x8086;
@@ -158,12 +188,16 @@ int pci_find(void)
          g_pci_rev = (UCHAR)(rev & 0xFF);
          g_pci_irq = (UCHAR)(ir & 0xFF);
          g_pci_pin = (UCHAR)((ir >> 8) & 0xFF);
-         g_bar0    = b0 & 0xFFFFFFF0UL;
-         if ((b0 & 0x06UL) == 0x04UL) {
-            SVC->pci_read(M, loc, 0x14, 4, &b1);
-            if (b1 != 0UL) {
-               dd_err("BAR0 is above 4 GB, not reachable", b1);
-               g_bar0 = 0;
+         if (b0 & 1UL) {                                /* I/O BAR: not MMIO */
+            g_bar0 = 0;
+         } else {
+            g_bar0 = b0 & 0xFFFFFFF0UL;
+            if ((b0 & 0x06UL) == 0x04UL) {
+               SVC->pci_read(M, loc, 0x14, 4, &b1);
+               if (b1 != 0UL) {
+                  dd_err("BAR0 is above 4 GB, not reachable", b1);
+                  g_bar0 = 0;
+               }
             }
          }
          return 0;
@@ -382,12 +416,20 @@ void boot_attach_irq(void)
 /* ---- receive: the stack's buffers, one copy ------------------------------------------------------- */
 UCHAR *ndis_rx_get(void **h)
 {
-   unsigned __int64 c0 = m32_rdtsc();
-   UCHAR *p = (UCHAR *)SVC->rx_get(M, h);
+   unsigned __int64 c0;
+   UCHAR *p;
 
+   if (!g_opened)
+      return NULL;
+   c0 = m32_rdtsc();
+   p = (UCHAR *)SVC->rx_get(M, h);
    g_pf_svc += m32_rdtsc() - c0;
-   if (!p)
+   if (!p) {
+      USHORT fl = st_lock();
+
       mac32_card.stats.rx_nobuf++;
+      st_unlock(fl);
+   }
    g_rx_last = p;
    return p;
 }
@@ -395,6 +437,7 @@ UCHAR *ndis_rx_get(void **h)
 void ndis_rx_put(void *h, USHORT len)
 {
    struct mac32_stats *s = &mac32_card.stats;
+   USHORT fl = st_lock();
 
    s->rx_frames++;
    s->rx_bytes += len;
@@ -405,6 +448,7 @@ void ndis_rx_put(void *h, USHORT len)
       else
          s->rx_mcast++;
    }
+   st_unlock(fl);
    {
       unsigned __int64 c0 = m32_rdtsc();
 
@@ -412,7 +456,7 @@ void ndis_rx_put(void *h, USHORT len)
       g_pf_svc += m32_rdtsc() - c0;
    }
    if (++g_rxpend >= M32_RXMAX)
-      m32_rx_flush();                                   /* the end of the pass flushes: this is only the 256-frame limit (the stack queues 512) */
+      m32_rx_flush();                                   /* safety net: rx_service bounds passes to 128 buffers so m32_finish flushes */
 }
 
 void ndis_rx_free(void *h)
@@ -486,22 +530,40 @@ static void link_check(void)
    SVC->link(M, up, up ? link_bps() : 0ULL);
 }
 
-/* After a pass of service work: hand frames to the stack, link state, room to send. Task time, no locks held. */
+/* After a pass of service work: hand frames to the stack, sync RX error counters, link state, room to send. Task time, no locks held. */
 static void m32_finish(void)
 {
+   USHORT fl, ready = 0, dcrc, derr;
+
    m32_rx_flush();
    if (g_linkpend) {
       g_linkpend = 0;
       g_link_known = 0;
    }
    link_check();
-   if (g_txwait && (USHORT)(txdone_mark() - g_txwait_mark) != 0) {   /* something was sent since the BUSY: there may be room (calling tx_ready at once makes the stack retry, get BUSY and loop) */
-      g_txwait = 0;
-      SVC->tx_ready(M);
-   } else if (g_txwait && (++g_txwait_slow & 63) == 0) {   /* still full: the next TX completion arms the defer; as a safety net ask anyway every 64th pass */
-      g_txwait = 0;
-      SVC->tx_ready(M);
+   fl = st_lock();
+   dcrc = (USHORT)(g_rx_crc - g_rxcrc_last);
+   if (dcrc) {
+      g_rxcrc_last = g_rx_crc;
+      mac32_card.stats.rx_crc_err += dcrc;
    }
+   derr = (USHORT)(g_rx_decfail - g_rxerr_last);
+   if (derr) {
+      g_rxerr_last = g_rx_decfail;
+      mac32_card.stats.rx_err += derr;
+   }
+   if (g_txwait) {
+      if ((USHORT)(txdone_mark() - g_txwait_mark) != 0 || hw_tx_has_room()) {
+         g_txwait = 0;
+         ready = 1;
+      } else if ((++g_txwait_slow & 63) == 0) {         /* safety net for aged-out GEN2 slots */
+         g_txwait = 0;
+         ready = 1;
+      }
+   }
+   st_unlock(fl);
+   if (ready)
+      SVC->tx_ready(M);
 }
 
 /* The same after a strategy request: shares the defer's guard so that two CPUs never deliver at once. */
@@ -553,6 +615,8 @@ static void MAC32_CALL m32_defer(struct mac32 *m)
       }
       g_in_hook = 0;
       m32_finish();
+      if (g_rx_more)                                    /* rx_service hit its 128-buffer bound; drain next batch (card still masked) */
+         g_redo = 1;
       if (!g_irq_count) {                               /* no interrupt on this machine: look again at once while frames keep coming (bounded) */
          if (hw_work() != w0) {
             g_chain = 1;
@@ -600,19 +664,19 @@ static void MAC32_CALL m32_close(struct mac32 *m)
    g_link_known = 0;
 }
 
-static USHORT g_stlk;                                   /* the transmit counters: added to on every CPU */
-
 static void m32_txerr(struct mac32_stats *s)
 {
-   rt_lock_acquire(&g_stlk, 4);
+   USHORT fl = st_lock();
+
    s->tx_err++;
-   rt_lock_release(&g_stlk);
+   st_unlock(fl);
 }
 
 static int MAC32_CALL m32_transmit(struct mac32 *m, const void *frame, unsigned len)
 {
    struct mac32_stats *s = &m->stats;
    const UCHAR        *f = (const UCHAR *)frame;
+   USHORT              mark;
    int                 r;
 
    if (!g_opened || !g_hw_ready || !g_joined) {
@@ -623,16 +687,18 @@ static int MAC32_CALL m32_transmit(struct mac32 *m, const void *frame, unsigned 
       m32_txerr(s);
       return MAC32_OK;                                  /* dropped, counted */
    }
+   mark = txdone_mark();                                /* sample before sta_tx so a concurrent completion cannot be missed */
    {
       unsigned __int64 c0 = m32_rdtsc();
 
-      r = sta_tx((UCHAR *)f, (USHORT)len);
+      r = sta_tx(f, (USHORT)len);
       g_pf_tx += m32_rdtsc() - c0;
    }
    if (!g_irq_count && !g_in_hook)                      /* no interrupts: reap received frames / transmit results now */
       hook_arm();
    if (r == 0) {
-      rt_lock_acquire(&g_stlk, 4);
+      USHORT fl = st_lock();
+
       s->tx_frames++;
       s->tx_bytes += len;
       if (f[0] & 1) {
@@ -641,12 +707,19 @@ static int MAC32_CALL m32_transmit(struct mac32 *m, const void *frame, unsigned 
          else
             s->tx_mcast++;
       }
-      rt_lock_release(&g_stlk);
+      st_unlock(fl);
       return MAC32_OK;
    }
    if (r == -2) {
-      g_txwait = 1;                                     /* tx_ready after the next TX completion */
-      g_txwait_mark = txdone_mark();
+      USHORT fl = st_lock();
+      USHORT room;
+
+      g_txwait_mark = mark;
+      g_txwait = 1;                                     /* tx_ready after a freeing TX completion or when room is open */
+      room = (USHORT)((USHORT)(txdone_mark() - mark) != 0 || hw_tx_has_room());
+      st_unlock(fl);
+      if (room && !g_in_hook)                           /* re-entry BUSY or completion raced: wake defer to call tx_ready */
+         hook_arm();
       return MAC32_BUSY;
    }
    m32_txerr(s);
@@ -917,6 +990,10 @@ static void fw_boot_load(void)
 /* ---- INITCOMPLETE (template -> mac32_init) -------------------------------------------------------- */
 int MAC32_CALL mac32_init(struct mac32 *m, const char *args)
 {
+   if (!g_stlk_ok) {
+      KernAllocSpinLock(&g_stlk);
+      g_stlk_ok = 1;
+   }
    parse_args(args);
    load_ini();
    m->max_frame = 1514;
@@ -961,7 +1038,7 @@ int MAC32_CALL mac32_init(struct mac32 *m, const char *args)
       if (g_fwblob.done)
          SVC->log(M, "IWLWIFI: firmware %s loaded at boot%s", hw_fw_name(), g_hw_ready ? ", adapter up" : ", bring-up failed (see the status text)");
       else
-         SVC->log(M, "IWLWIFI: no firmware read at boot: copy %s to \\DEV\\WRND32$ (STARTUP.CMD)", hw_fw_name());
+         SVC->log(M, "IWLWIFI: no firmware read at boot: copy %s to \\DEV\\%s (STARTUP.CMD)", hw_fw_name(), m->name);
       if (!g_cfgmac && !g_hw_ready)
          SVC->log(M, "IWLWIFI: the adapter's address is known only after the firmware runs: set NETADDRESS in PROTOCOL.INI (IWLMAC.CMD)");
    }
